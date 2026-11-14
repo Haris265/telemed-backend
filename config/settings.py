@@ -125,8 +125,13 @@ CORS_ALLOW_CREDENTIALS = True
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0")
 USE_REDIS = os.getenv("USE_REDIS", "auto")
-
-if USE_REDIS == "0" or USE_REDIS.lower() == "false" or DATABASES["default"]["ENGINE"].endswith("sqlite3"):
+_use_redis = USE_REDIS.lower()
+_redis_forced_off = _use_redis in ("0", "false", "no")
+_redis_forced_on = _use_redis in ("1", "true", "yes")
+_is_sqlite = DATABASES["default"]["ENGINE"].endswith("sqlite3")
+# LocMem: explicit off, or auto+sqlite (safe local default).
+# Redis: explicit on (works with sqlite too), or auto+postgres.
+if _redis_forced_off or (not _redis_forced_on and _is_sqlite):
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
@@ -246,3 +251,18 @@ ASSISTANT_MESSAGE_CONTENT_MAX_CHARS = int(
 )
 ASSISTANT_USER_INPUT_MAX_CHARS = int(os.getenv("ASSISTANT_USER_INPUT_MAX_CHARS", "1000"))
 ASSISTANT_MAX_SESSION_TURNS = int(os.getenv("ASSISTANT_MAX_SESSION_TURNS", "300"))
+
+# Vendor gateway — inbound HMAC (bot secrets) + outbound send API keys
+VENDOR_PARENT_BOT_SECRET = os.getenv("VENDOR_PARENT_BOT_SECRET", "").strip()
+VENDOR_CLINIC_BOT_SECRET = os.getenv("VENDOR_CLINIC_BOT_SECRET", "").strip()
+VENDOR_PARENT_BOT_SECRET_OLD = os.getenv("VENDOR_PARENT_BOT_SECRET_OLD", "").strip()
+VENDOR_CLINIC_BOT_SECRET_OLD = os.getenv("VENDOR_CLINIC_BOT_SECRET_OLD", "").strip()
+VENDOR_GATEWAY_BASE_URL = os.getenv("VENDOR_GATEWAY_BASE_URL", "").strip()
+VENDOR_PARENT_API_KEY = os.getenv("VENDOR_PARENT_API_KEY", "").strip()
+VENDOR_CLINIC_API_KEY = os.getenv("VENDOR_CLINIC_API_KEY", "").strip()
+# Stored for a later phase (status webhook not implemented yet)
+VENDOR_PARENT_WEBHOOK_SECRET = os.getenv("VENDOR_PARENT_WEBHOOK_SECRET", "").strip()
+VENDOR_CLINIC_WEBHOOK_SECRET = os.getenv("VENDOR_CLINIC_WEBHOOK_SECRET", "").strip()
+DATA_UPLOAD_MAX_MEMORY_SIZE = int(
+    os.getenv("DATA_UPLOAD_MAX_MEMORY_SIZE", str(32 * 1024 * 1024))
+)
