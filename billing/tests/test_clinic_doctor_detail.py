@@ -18,6 +18,7 @@ from assistant.tests.factories import (
     make_patient,
     seed_week_availability,
 )
+from billing.tests import unlock_clinic
 from catalog.models import DoctorClinic
 
 User = get_user_model()
@@ -79,6 +80,8 @@ class ClinicDoctorDetailEnrichmentTests(APITestCase):
         self.appt.payment_method = Appointment.PaymentMethod.CASH_AT_CLINIC
         self.appt.save()
 
+        unlock_clinic(self.clinic_a)
+        unlock_clinic(self.clinic_b)
         self.admin_a = _make_clinic_admin("detail_admin_a", self.clinic_a)
         self.admin_b = _make_clinic_admin("detail_admin_b", self.clinic_b)
 

@@ -4,6 +4,16 @@ from . import views
 
 superadmin_urlpatterns = [
     path("dashboard/", views.SuperadminDashboardView.as_view(), name="superadmin-dashboard"),
+    path(
+        "analytics/clinics/",
+        views.SuperadminClinicAnalyticsListView.as_view(),
+        name="superadmin-analytics-clinics",
+    ),
+    path(
+        "analytics/clinics/<int:pk>/",
+        views.SuperadminClinicAnalyticsDetailView.as_view(),
+        name="superadmin-analytics-clinic-detail",
+    ),
     path("packages/", views.PackageListCreateView.as_view(), name="superadmin-packages"),
     path(
         "packages/<uuid:uuid>/",
@@ -59,6 +69,7 @@ superadmin_urlpatterns = [
 
 clinic_urlpatterns = [
     path("me/", views.ClinicMeView.as_view(), name="clinic-me"),
+    path("dashboard/", views.ClinicDashboardView.as_view(), name="clinic-dashboard"),
     path("packages/", views.ClinicPackageListView.as_view(), name="clinic-packages"),
     path("offers/", views.ClinicOfferListView.as_view(), name="clinic-offers"),
     path(

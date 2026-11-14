@@ -95,11 +95,19 @@ def appointment_row(appt: Appointment, link: DoctorClinic) -> dict:
     }
 
 
-def build_detail_payload(doctor: DoctorProfile, clinic: Clinic) -> dict:
+def build_detail_payload(
+    doctor: DoctorProfile,
+    clinic: Clinic,
+    *,
+    date_filters: dict | None = None,
+) -> dict:
+    from appointments.analytics import doctor_clinic_stats
+
     link = clinic_link_for(doctor, clinic)
     if link is None:
         raise DoctorClinic.DoesNotExist
 
+    # Recent list for UI table (capped). Summary stats use full aggregates below.
     appts = list(
         Appointment.objects.filter(doctor=doctor, clinic=clinic)
         .select_related("patient")
@@ -109,20 +117,15 @@ def build_detail_payload(doctor: DoctorProfile, clinic: Clinic) -> dict:
     gross = ZERO
     clinic_total = ZERO
     doctor_total = ZERO
-    upcoming = completed = cancelled = 0
     patient_visits: dict[int, dict] = {}
 
+    # Earnings still derived from completed rows in the recent window (existing UX).
     for appt in appts:
         row = appointment_row(appt, link)
-        if appt.status == Appointment.Status.UPCOMING:
-            upcoming += 1
-        elif appt.status == Appointment.Status.COMPLETED:
-            completed += 1
+        if appt.status == Appointment.Status.COMPLETED:
             gross += _money(row["fee_base"])
             clinic_total += _money(row["clinic_share"])
             doctor_total += _money(row["doctor_share"])
-        elif appt.status == Appointment.Status.CANCELLED:
-            cancelled += 1
 
         pid = appt.patient_id
         if pid:
@@ -141,6 +144,8 @@ def build_detail_payload(doctor: DoctorProfile, clinic: Clinic) -> dict:
     patients = sorted(
         patient_visits.values(), key=lambda p: (-p["visit_count"], p["name"])
     )
+
+    agg = doctor_clinic_stats(doctor, clinic, date_filters)
 
     return {
         "clinic_link": {
@@ -164,10 +169,16 @@ def build_detail_payload(doctor: DoctorProfile, clinic: Clinic) -> dict:
         "availability": build_availability(doctor, clinic),
         "upcoming_slots": build_upcoming_slots(doctor, clinic),
         "stats": {
-            "patient_count": len(patients),
-            "upcoming_count": upcoming,
-            "completed_count": completed,
-            "cancelled_count": cancelled,
+            "patient_count": agg["unique_patients"],
+            "upcoming_count": agg["upcoming_count"],
+            "completed_count": agg["completed_count"],
+            "cancelled_count": agg["cancelled_count"],
+            "rejected_count": agg["rejected_count"],
+            "total_appointments": agg["total_appointments"],
+            "unique_patients": agg["unique_patients"],
+            "today_upcoming": agg["today_upcoming"],
+            "contribution_percentage": agg["contribution_percentage"],
+            "status_counts": agg["status_counts"],
             "gross_fees": str(gross),
             "clinic_commission_total": str(clinic_total),
             "doctor_earnings_total": str(doctor_total),

@@ -15,6 +15,7 @@ from assistant.tests.factories import (
     make_doctor,
     make_patient,
 )
+from billing.tests import unlock_clinic
 
 User = get_user_model()
 PK_TZ = ZoneInfo("Asia/Karachi")
@@ -59,6 +60,8 @@ class ClinicAppointmentAPITests(APITestCase):
             scheduled_at=_slot(1, 11),
             token_number=1,
         )
+        unlock_clinic(self.clinic_a)
+        unlock_clinic(self.clinic_b)
         self.admin_a = _make_clinic_admin("clinic_admin_appt_a", self.clinic_a)
         self.admin_b = _make_clinic_admin("clinic_admin_appt_b", self.clinic_b)
         self.platform_admin = User.objects.create_user(

@@ -10,6 +10,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsClinicAdmin, IsSuperAdmin
+from appointments.analytics import (
+    clinic_snapshot,
+    parse_date_filters,
+    platform_appointment_kpis,
+)
 from appointments.models import Appointment
 from appointments.serializers import AppointmentDetailSerializer, AppointmentSerializer
 from catalog.models import Clinic, DoctorClinic, DoctorProfile, Speciality
@@ -59,6 +64,8 @@ class SuperadminDashboardView(APIView):
         today = timezone.localdate()
         month_start = today.replace(day=1)
         month_start_dt = timezone.make_aware(datetime.combine(month_start, datetime.min.time()))
+        filters = parse_date_filters(request.query_params, default_current_month=True)
+        kpis = platform_appointment_kpis(filters)
 
         return Response(
             {
@@ -86,8 +93,60 @@ class SuperadminDashboardView(APIView):
                     .order_by("-created_at")[:5],
                     many=True,
                 ).data,
+                # Appointment analytics (backward-compatible additions)
+                "total_appointments": kpis["total_appointments"],
+                "status_counts": kpis["status_counts"],
+                "active_doctors": kpis["active_doctors"],
+                "clinic_rankings": kpis["clinic_rankings"],
+                "analytics_filters": {
+                    "date_from": filters["date_from"].isoformat()
+                    if filters.get("date_from")
+                    else None,
+                    "date_to": filters["date_to"].isoformat()
+                    if filters.get("date_to")
+                    else None,
+                    "today": bool(filters.get("today")),
+                },
             }
         )
+
+
+class SuperadminClinicAnalyticsListView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        filters = parse_date_filters(request.query_params, default_current_month=True)
+        kpis = platform_appointment_kpis(filters)
+        return Response(
+            {
+                "filters": {
+                    "date_from": filters["date_from"].isoformat()
+                    if filters.get("date_from")
+                    else None,
+                    "date_to": filters["date_to"].isoformat()
+                    if filters.get("date_to")
+                    else None,
+                    "today": bool(filters.get("today")),
+                },
+                "total_appointments": kpis["total_appointments"],
+                "clinics": kpis["clinic_rankings"],
+            }
+        )
+
+
+class SuperadminClinicAnalyticsDetailView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request, pk: int):
+        clinic = Clinic.objects.filter(pk=pk).first()
+        if clinic is None:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        filters = parse_date_filters(request.query_params, default_current_month=True)
+        payload = clinic_snapshot(clinic, filters)
+        payload["city"] = clinic.city or ""
+        payload["area"] = clinic.area or ""
+        payload["is_active"] = clinic.is_active
+        return Response(payload)
 
 
 class PackageListCreateView(generics.ListCreateAPIView):
@@ -401,6 +460,17 @@ def _clinic_for(request):
     return request.user.clinic_admin_profile.clinic
 
 
+class ClinicDashboardView(APIView):
+    """Clinic Admin high-level appointment analytics (readable even if package locked)."""
+
+    permission_classes = [IsClinicAdmin]
+
+    def get(self, request):
+        clinic = _clinic_for(request)
+        filters = parse_date_filters(request.query_params, default_current_month=True)
+        return Response(clinic_snapshot(clinic, filters))
+
+
 class ClinicMeView(APIView):
     permission_classes = [IsClinicAdmin]
 
@@ -641,7 +711,7 @@ class ClinicDoctorListView(generics.ListCreateAPIView):
         return ctx
 
     def get_queryset(self):
-        qs = _clinic_doctors_qs(self.request)
+        qs = _clinic_doctors_qs(self.request).filter(is_active=True)
         q = self.request.query_params.get("q")
         if q:
             qs = qs.filter(
@@ -683,6 +753,9 @@ class ClinicDoctorDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_serializer_context(self):
         ctx = super().get_serializer_context()
         ctx["clinic"] = _clinic_for(self.request)
+        ctx["date_filters"] = parse_date_filters(
+            self.request.query_params, default_current_month=False
+        )
         if self.request.method == "PATCH":
             ctx["doctor"] = self.get_object()
         return ctx
@@ -693,7 +766,13 @@ class ClinicDoctorDetailView(generics.RetrieveUpdateDestroyAPIView):
         doctor = serializer.save()
         detail = ClinicDoctorDetailSerializer(
             doctor,
-            context={"request": request, "clinic": _clinic_for(request)},
+            context={
+                "request": request,
+                "clinic": _clinic_for(request),
+                "date_filters": parse_date_filters(
+                    request.query_params, default_current_month=False
+                ),
+            },
         )
         return Response(detail.data)
 

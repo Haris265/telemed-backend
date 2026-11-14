@@ -590,7 +590,10 @@ class ClinicDoctorDetailSerializer(DoctorProfileSerializer):
         key = obj.pk
         if key not in self._payload_cache:
             clinic = self.context["clinic"]
-            self._payload_cache[key] = build_detail_payload(obj, clinic)
+            date_filters = self.context.get("date_filters")
+            self._payload_cache[key] = build_detail_payload(
+                obj, clinic, date_filters=date_filters
+            )
         return self._payload_cache[key]
 
     def get_clinic_link(self, obj):

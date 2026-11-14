@@ -6,6 +6,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from accounts.models import ClinicAdminProfile
 from assistant.tests.factories import make_clinic, make_doctor, make_speciality
+from billing.tests import unlock_clinic
 
 User = get_user_model()
 
@@ -46,6 +47,8 @@ class ClinicDoctorListTests(APITestCase):
             last_name="B",
             clinic=self.clinic_b,
         )
+        unlock_clinic(self.clinic_a)
+        unlock_clinic(self.clinic_b)
         self.admin_a = _make_clinic_admin("admin_a", self.clinic_a)
         self.admin_b = _make_clinic_admin("admin_b", self.clinic_b)
         self.platform_admin = User.objects.create_user(
