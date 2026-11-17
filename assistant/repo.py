@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from django.db.models import Count, Q, QuerySet
 
+from catalog.booking_eligibility import not_on_vacation_q
 from catalog.models import Clinic, DoctorClinic, DoctorProfile, Speciality
 
 
@@ -21,6 +22,7 @@ class ClinicCatalogRepo:
                 is_active=True,
                 doctor_clinics__clinic=self.clinic,
             )
+            .filter(not_on_vacation_q(prefix="doctor_clinics__"))
             .prefetch_related("specialities")
             .distinct()
             .order_by("first_name", "last_name")
@@ -30,27 +32,34 @@ class ClinicCatalogRepo:
         return self.doctors_qs().filter(pk=doctor_id).first()
 
     def doctor_in_clinic(self, doctor_id: int) -> bool:
-        return DoctorClinic.objects.filter(
-            doctor_id=doctor_id,
-            doctor__is_active=True,
-            clinic=self.clinic,
-            clinic__is_active=True,
-        ).exists()
+        return (
+            DoctorClinic.objects.filter(
+                doctor_id=doctor_id,
+                doctor__is_active=True,
+                clinic=self.clinic,
+                clinic__is_active=True,
+            )
+            .filter(not_on_vacation_q())
+            .exists()
+        )
 
     def list_specialities(self) -> list[dict]:
+        vac_prefix = "doctors__doctor_clinics__"
         rows = (
             Speciality.objects.filter(
                 is_active=True,
                 doctors__is_active=True,
                 doctors__doctor_clinics__clinic=self.clinic,
             )
+            .filter(not_on_vacation_q(prefix=vac_prefix))
             .annotate(
                 doctor_count=Count(
                     "doctors",
                     filter=Q(
                         doctors__is_active=True,
                         doctors__doctor_clinics__clinic=self.clinic,
-                    ),
+                    )
+                    & not_on_vacation_q(prefix=vac_prefix),
                     distinct=True,
                 )
             )

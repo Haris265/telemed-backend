@@ -15,6 +15,11 @@ from appointments.services import (
 )
 from patients.serializers import clean_name
 
+from catalog.booking_eligibility import (
+    is_doctor_bookable_at_clinic,
+    vacation_block_message,
+)
+
 from assistant.context import ClinicContext
 from assistant.repo import ClinicCatalogRepo
 from assistant.services import slots as slot_svc
@@ -83,6 +88,8 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
             day = date.fromisoformat(token_date)
         except ValueError:
             return err("invalid_argument", "token_date must be YYYY-MM-DD.")
+        if not is_doctor_bookable_at_clinic(doctor, ctx.clinic, for_date=day):
+            return err("doctor_on_vacation", vacation_block_message())
         try:
             slot = slot_svc.parse_slot_time(slot_time)
         except Exception:
@@ -147,6 +154,9 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
             set_pending(session, None)
             return err("not_in_clinic", "That doctor is no longer available at this clinic.")
         day = date.fromisoformat(pending["token_date"])
+        if not is_doctor_bookable_at_clinic(doctor, ctx.clinic, for_date=day):
+            set_pending(session, None)
+            return err("doctor_on_vacation", vacation_block_message())
         slot = slot_svc.parse_slot_time(pending["slot_time"])
         open_times = slot_svc.open_times_for_date(doctor, ctx.clinic, day)
         if slot.strftime("%H:%M:%S") not in {t["time"] for t in open_times}:

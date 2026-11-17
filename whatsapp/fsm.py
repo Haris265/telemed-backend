@@ -17,6 +17,7 @@ from appointments.services import (
     upcoming_available_dates,
 )
 from appointments.slip_ocr import verify_payment_slip
+from catalog.booking_eligibility import not_on_vacation_q
 from catalog.models import Clinic, DoctorAvailability, DoctorProfile, Speciality
 from patients.models import PatientProfile
 
@@ -152,6 +153,7 @@ def _doctor_clinics(doctor: DoctorProfile) -> list[Clinic]:
             is_active=True,
             doctor_clinics__doctor=doctor,
         )
+        .filter(not_on_vacation_q(prefix="doctor_clinics__"))
         .distinct()
         .order_by("name")
     )

@@ -7,6 +7,10 @@ from rest_framework import serializers
 
 from accounts.models import ClinicAdminProfile
 from appointments.models import Appointment
+from catalog.booking_eligibility import (
+    is_doctor_bookable_at_clinic,
+    vacation_block_message,
+)
 from catalog.models import Clinic, DoctorClinic, DoctorProfile, Speciality
 from catalog.serializers import DoctorProfileSerializer
 
@@ -703,6 +707,75 @@ class ClinicDoctorCreateSerializer(serializers.Serializer):
         )
 
 
+class ClinicDoctorListSerializer(DoctorProfileSerializer):
+    """List row with per-clinic vacation flag for the requesting clinic."""
+
+    on_vacation = serializers.SerializerMethodField()
+    vacation_from = serializers.SerializerMethodField()
+    vacation_until = serializers.SerializerMethodField()
+    clinic_link = serializers.SerializerMethodField()
+
+    class Meta(DoctorProfileSerializer.Meta):
+        fields = DoctorProfileSerializer.Meta.fields + (
+            "on_vacation",
+            "vacation_from",
+            "vacation_until",
+            "clinic_link",
+        )
+
+    def _link(self, obj: DoctorProfile) -> DoctorClinic | None:
+        clinic = self.context.get("clinic")
+        if clinic is None:
+            return None
+        return clinic_link_for(obj, clinic)
+
+    def get_on_vacation(self, obj: DoctorProfile) -> bool:
+        link = self._link(obj)
+        return bool(link and link.on_vacation)
+
+    def get_vacation_from(self, obj: DoctorProfile):
+        link = self._link(obj)
+        if link is None or link.vacation_from is None:
+            return None
+        return link.vacation_from.isoformat()
+
+    def get_vacation_until(self, obj: DoctorProfile):
+        link = self._link(obj)
+        if link is None or link.vacation_until is None:
+            return None
+        return link.vacation_until.isoformat()
+
+    def get_clinic_link(self, obj: DoctorProfile):
+        link = self._link(obj)
+        if link is None:
+            return None
+        return {
+            "id": link.id,
+            "is_primary": link.is_primary,
+            "commission_type": link.commission_type,
+            "commission_value": str(link.commission_value),
+            "commission_updated_at": (
+                link.commission_updated_at.isoformat()
+                if link.commission_updated_at
+                else None
+            ),
+            "discounted_commission_type": link.discounted_commission_type,
+            "discounted_commission_value": str(link.discounted_commission_value),
+            "discounted_commission_updated_at": (
+                link.discounted_commission_updated_at.isoformat()
+                if link.discounted_commission_updated_at
+                else None
+            ),
+            "on_vacation": bool(link.on_vacation),
+            "vacation_from": (
+                link.vacation_from.isoformat() if link.vacation_from else None
+            ),
+            "vacation_until": (
+                link.vacation_until.isoformat() if link.vacation_until else None
+            ),
+        }
+
+
 class ClinicDoctorUpdateSerializer(serializers.Serializer):
     first_name = serializers.CharField(max_length=100, required=False)
     last_name = serializers.CharField(max_length=100, required=False)
@@ -713,6 +786,9 @@ class ClinicDoctorUpdateSerializer(serializers.Serializer):
     )
     session_time = serializers.IntegerField(min_value=5, max_value=240, required=False)
     is_active = serializers.BooleanField(required=False)
+    on_vacation = serializers.BooleanField(required=False)
+    vacation_from = serializers.DateField(required=False, allow_null=True)
+    vacation_until = serializers.DateField(required=False, allow_null=True)
     commission_type = serializers.ChoiceField(
         choices=DoctorClinic.CommissionType.choices, required=False
     )
@@ -767,6 +843,25 @@ class ClinicDoctorUpdateSerializer(serializers.Serializer):
                             )
                         }
                     )
+
+        on_vacation = attrs.get("on_vacation", link.on_vacation)
+        v_from = attrs["vacation_from"] if "vacation_from" in attrs else link.vacation_from
+        v_until = (
+            attrs["vacation_until"] if "vacation_until" in attrs else link.vacation_until
+        )
+        if on_vacation:
+            if (v_from is None) ^ (v_until is None):
+                raise serializers.ValidationError(
+                    {
+                        "vacation_from": (
+                            "Provide both vacation from and until dates, or leave both empty."
+                        )
+                    }
+                )
+            if v_from is not None and v_until is not None and v_until < v_from:
+                raise serializers.ValidationError(
+                    {"vacation_until": "Until date must be on or after from date."}
+                )
         self.context["link"] = link
         return attrs
 
@@ -838,8 +933,23 @@ class ClinicDoctorUpdateSerializer(serializers.Serializer):
             link.discounted_commission_updated_at = timezone.now()
             update_fields.append("discounted_commission_updated_at")
 
+        if "on_vacation" in data:
+            link.on_vacation = data["on_vacation"]
+            update_fields.append("on_vacation")
+            if not data["on_vacation"]:
+                link.vacation_from = None
+                link.vacation_until = None
+                update_fields.extend(["vacation_from", "vacation_until"])
+        if link.on_vacation:
+            if "vacation_from" in data:
+                link.vacation_from = data["vacation_from"]
+                update_fields.append("vacation_from")
+            if "vacation_until" in data:
+                link.vacation_until = data["vacation_until"]
+                update_fields.append("vacation_until")
+
         if update_fields:
-            link.save(update_fields=update_fields)
+            link.save(update_fields=list(dict.fromkeys(update_fields)))
         doctor.refresh_from_db()
         return doctor
 
@@ -896,6 +1006,14 @@ class ClinicAppointmentCreateSerializer(serializers.Serializer):
         attrs["jamat_name"] = (
             jamat if patient_type == Appointment.PatientType.DISCOUNTED else ""
         )
+        clinic: Clinic = self.context["clinic"]
+        doctor = attrs.get("doctor")
+        token_date = attrs.get("token_date")
+        if doctor is not None and token_date is not None:
+            if not is_doctor_bookable_at_clinic(doctor, clinic, for_date=token_date):
+                raise serializers.ValidationError(
+                    {"doctor": vacation_block_message()}
+                )
         return attrs
 
     def create(self, validated_data):
@@ -981,6 +1099,17 @@ class ClinicAppointmentUpdateSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {"jamat_name": "Jamat / community name is required for discounted patients."}
             )
+        if "doctor" in attrs or "token_date" in attrs:
+            clinic: Clinic = self.context["clinic"]
+            doctor = attrs.get("doctor", instance.doctor)
+            token_date = attrs.get("token_date", instance.token_date)
+            if doctor is not None and token_date is not None:
+                if not is_doctor_bookable_at_clinic(
+                    doctor, clinic, for_date=token_date
+                ):
+                    raise serializers.ValidationError(
+                        {"doctor": vacation_block_message()}
+                    )
         if "patient_type" in attrs or "jamat_name" in attrs:
             attrs["patient_type"] = patient_type
             attrs["jamat_name"] = (

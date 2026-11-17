@@ -239,6 +239,20 @@ class DoctorClinic(models.Model):
         help_text="Clinic commission for discounted/jamat patients.",
     )
     discounted_commission_updated_at = models.DateTimeField(null=True, blank=True)
+    on_vacation = models.BooleanField(
+        default=False,
+        help_text="When true, this doctor is unavailable for new bookings at this clinic only.",
+    )
+    vacation_from = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Inclusive start of vacation at this clinic. Null with on_vacation means indefinite.",
+    )
+    vacation_until = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Inclusive end of vacation at this clinic. Null with on_vacation means indefinite.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

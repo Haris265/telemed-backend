@@ -213,8 +213,15 @@ class PatientBookSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {"clinic_id": "This doctor does not practice at the selected clinic."}
             )
+        from catalog.booking_eligibility import (
+            is_doctor_bookable_at_clinic,
+            vacation_block_message,
+        )
 
         token_date = attrs["token_date"]
+        if not is_doctor_bookable_at_clinic(doctor, clinic, for_date=token_date):
+            raise serializers.ValidationError({"doctor_uuid": vacation_block_message()})
+
         options = upcoming_available_dates(doctor, clinic=clinic)
         allowed = {o["date"] for o in options}
         if token_date.isoformat() not in allowed:

@@ -33,6 +33,7 @@ from .serializers import (
     ClinicBillingSerializer,
     ClinicDoctorCreateSerializer,
     ClinicDoctorDetailSerializer,
+    ClinicDoctorListSerializer,
     ClinicDoctorUpdateSerializer,
     ClinicSubscriptionSerializer,
     DirectAssignSerializer,
@@ -703,7 +704,7 @@ class ClinicDoctorListView(generics.ListCreateAPIView):
     def get_serializer_class(self):
         if self.request.method == "POST":
             return ClinicDoctorCreateSerializer
-        return DoctorProfileSerializer
+        return ClinicDoctorListSerializer
 
     def get_serializer_context(self):
         ctx = super().get_serializer_context()

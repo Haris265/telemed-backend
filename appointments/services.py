@@ -373,6 +373,16 @@ def book_token(
     enforce_single_active: bool = False,
 ) -> Appointment:
     with transaction.atomic():
+        if clinic is not None:
+            from catalog.booking_eligibility import (
+                is_doctor_bookable_at_clinic,
+                vacation_block_message,
+            )
+
+            if not is_doctor_bookable_at_clinic(
+                doctor, clinic, for_date=token_date
+            ):
+                raise ValueError(vacation_block_message())
         if enforce_single_active:
             if clinic is None:
                 raise ValueError("A clinic is required to enforce one active appointment.")

@@ -23,6 +23,7 @@ from appointments.services import (
     queue_info,
     upcoming_available_dates,
 )
+from catalog.booking_eligibility import not_on_vacation_q
 from catalog.models import Clinic, DoctorAvailability, DoctorClinic, DoctorProfile, Speciality
 from catalog.serializers import (
     ClinicSerializer,
@@ -488,7 +489,8 @@ class NearbyClinicsView(APIView):
         clinics = Clinic.objects.filter(is_active=True).annotate(
             doctor_count=Count(
                 "doctor_clinics__doctor",
-                filter=Q(doctor_clinics__doctor__is_active=True),
+                filter=Q(doctor_clinics__doctor__is_active=True)
+                & not_on_vacation_q(prefix="doctor_clinics__"),
                 distinct=True,
             )
         )
@@ -545,6 +547,7 @@ class PatientClinicDetailView(APIView):
                 is_active=True,
                 doctor_clinics__clinic=clinic,
             )
+            .filter(not_on_vacation_q(prefix="doctor_clinics__"))
             .prefetch_related("specialities")
             .distinct()
             .order_by("first_name", "last_name")

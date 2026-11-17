@@ -165,6 +165,13 @@ def build_detail_payload(
                 if link.discounted_commission_updated_at
                 else None
             ),
+            "on_vacation": bool(link.on_vacation),
+            "vacation_from": (
+                link.vacation_from.isoformat() if link.vacation_from else None
+            ),
+            "vacation_until": (
+                link.vacation_until.isoformat() if link.vacation_until else None
+            ),
         },
         "availability": build_availability(doctor, clinic),
         "upcoming_slots": build_upcoming_slots(doctor, clinic),
