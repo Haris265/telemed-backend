@@ -17,6 +17,12 @@ class PatientProfile(models.Model):
     )
     phone = models.CharField(max_length=20, unique=True, db_index=True)
     name = models.CharField(max_length=150)
+    mr_number = models.CharField(
+        max_length=32,
+        unique=True,
+        db_index=True,
+        help_text="Platform-wide Medical Record number (e.g. MR-000001).",
+    )
     is_verified = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -25,7 +31,16 @@ class PatientProfile(models.Model):
         ordering = ["-created_at", "-id"]
 
     def __str__(self):
-        return f"{self.name} ({self.phone})"
+        mr = self.mr_number or "—"
+        return f"{self.name} ({self.phone}) [{mr}]"
+
+    def save(self, *args, **kwargs):
+        # Safety net for stray .objects.create(...) without an MR.
+        if self.pk is None and not (self.mr_number or "").strip():
+            from patients.services.mr_number import allocate_mr_number
+
+            self.mr_number = allocate_mr_number()
+        super().save(*args, **kwargs)
 
 
 class SymptomCheck(models.Model):

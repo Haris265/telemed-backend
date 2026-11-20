@@ -1,10 +1,11 @@
 from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
+from django.views.static import serve
 
 from billing.urls import clinic_urlpatterns, superadmin_urlpatterns
 from catalog.urls import doctor_urlpatterns
+from config.media_views import ProtectedMediaView
 
 urlpatterns = [
     path("django-admin/", admin.site.urls),
@@ -17,7 +18,22 @@ urlpatterns = [
     path("api/vendor/", include("assistant.vendor.urls")),
     path("api/superadmin/", include((superadmin_urlpatterns, "superadmin"))),
     path("api/clinic/", include((clinic_urlpatterns, "clinic"))),
+    path(
+        "api/media/protected/<path:path>",
+        ProtectedMediaView.as_view(),
+        name="protected-media",
+    ),
 ]
 
 if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    # Serve non-PHI media in DEBUG; PHI must use /api/media/protected/.
+    def _debug_public_media(request, path):
+        if path.startswith(("visit_attachments/", "payment_slips/")):
+            from django.http import HttpResponseForbidden
+
+            return HttpResponseForbidden("Use /api/media/protected/ for PHI media.")
+        return serve(request, path, document_root=settings.MEDIA_ROOT)
+
+    urlpatterns += [
+        re_path(r"^media/(?P<path>.*)$", _debug_public_media),
+    ]

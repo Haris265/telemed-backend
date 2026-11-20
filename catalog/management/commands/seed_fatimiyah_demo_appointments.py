@@ -73,10 +73,19 @@ class Command(BaseCommand):
 
         patients = []
         for phone, name in DEMO_PATIENTS:
-            patient, _ = PatientProfile.objects.update_or_create(
-                phone=phone,
-                defaults={"name": name},
-            )
+            patient = PatientProfile.objects.filter(phone=phone).first()
+            if patient is None:
+                from patients.services.mr_number import create_patient
+
+                patient = create_patient(phone=phone, name=name)
+            else:
+                if name and patient.name != name:
+                    patient.name = name
+                    patient.save(update_fields=["name", "updated_at"])
+                if not (patient.mr_number or "").strip():
+                    from patients.services.mr_number import ensure_mr_number
+
+                    ensure_mr_number(patient)
             patients.append(patient)
 
         today = pakistan_today()

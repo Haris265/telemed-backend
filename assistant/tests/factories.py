@@ -116,7 +116,9 @@ def enable_assistant(clinic: Clinic, *, plan_code: str = "A") -> ClinicAssistant
 
 
 def make_patient(phone: str, name: str = "Test Patient") -> PatientProfile:
-    return PatientProfile.objects.create(phone=phone, name=name)
+    from patients.services.mr_number import create_patient
+
+    return create_patient(phone=phone, name=name)
 
 
 def make_appointment(

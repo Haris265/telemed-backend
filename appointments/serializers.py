@@ -91,14 +91,12 @@ class VisitAttachmentSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_url(self, obj):
-        # Relative /media/... so mobile clients can prefix EXPO_PUBLIC_API_URL.
+        # Authenticated PHI download path (nginx denies raw /media/visit_attachments/).
         if not obj.file:
             return ""
-        request = self.context.get("request")
-        url = obj.file.url
-        if request is not None:
-            return request.build_absolute_uri(url)
-        return url
+        from config.media_views import protected_media_url
+
+        return protected_media_url(obj.file.name, self.context.get("request"))
 
 
 class VisitAttachmentSummaryUpdateSerializer(serializers.ModelSerializer):
@@ -125,9 +123,13 @@ class AppointmentSerializer(serializers.ModelSerializer):
     patient_name = serializers.CharField(source="patient.name", read_only=True)
     patient_phone = serializers.CharField(source="patient.phone", read_only=True)
     patient_uuid = serializers.UUIDField(source="patient.uuid", read_only=True)
+    patient_mr_number = serializers.CharField(
+        source="patient.mr_number", read_only=True, default=None
+    )
     doctor_name = serializers.CharField(source="doctor.full_name", read_only=True)
     clinic_name = serializers.CharField(source="clinic.name", read_only=True, default=None)
     token_code = serializers.CharField(read_only=True)
+    payment_slip = serializers.SerializerMethodField()
     visit_duration_seconds = serializers.SerializerMethodField()
     attachment_count = serializers.SerializerMethodField()
 
@@ -139,6 +141,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
             "patient_uuid",
             "patient_name",
             "patient_phone",
+            "patient_mr_number",
             "doctor",
             "doctor_name",
             "clinic",
@@ -186,6 +189,13 @@ class AppointmentSerializer(serializers.ModelSerializer):
             "visit_duration_seconds",
             "attachment_count",
         )
+
+    def get_payment_slip(self, obj):
+        if not obj.payment_slip:
+            return None
+        from config.media_views import protected_media_url
+
+        return protected_media_url(obj.payment_slip.name, self.context.get("request"))
 
     def get_visit_duration_seconds(self, obj):
         if not obj.visit_started_at:

@@ -28,4 +28,6 @@ def get_or_create_patient(*, phone: str, name: str) -> PatientProfile:
             existing.name = cleaned
             existing.save(update_fields=["name", "updated_at"])
         return existing
-    return PatientProfile.objects.create(phone=canonical, name=cleaned or "Patient")
+    from patients.services.mr_number import create_patient
+
+    return create_patient(phone=canonical, name=cleaned or "Patient")

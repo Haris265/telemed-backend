@@ -915,7 +915,9 @@ def handle_inbound_message(msg: dict, client, doctor: DoctorProfile | None = Non
             if not name:
                 client.send_text(phone, "Please send your full name (at least 2 characters).")
                 return
-            PatientProfile.objects.create(phone=phone, name=name)
+            from patients.services.mr_number import create_patient
+
+            create_patient(phone=phone, name=name)
             _reset_to_menu(session)
             client.send_text(
                 phone,
@@ -925,7 +927,9 @@ def handle_inbound_message(msg: dict, client, doctor: DoctorProfile | None = Non
 
         # Prefer WhatsApp profile name linked to this number
         if profile_name:
-            PatientProfile.objects.create(phone=phone, name=profile_name)
+            from patients.services.mr_number import create_patient
+
+            create_patient(phone=phone, name=profile_name)
             _reset_to_menu(session)
             client.send_text(
                 phone,

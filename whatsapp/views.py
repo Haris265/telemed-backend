@@ -25,8 +25,8 @@ logger = logging.getLogger(__name__)
 def _verify_signature(request) -> bool:
     app_secret = settings.META_WA_APP_SECRET or settings.META_APP_SECRET
     if not app_secret:
-        # Allow local/dev without secret configured
-        return True
+        # Fail closed outside DEBUG; local/dev may omit Meta app secret.
+        return bool(settings.DEBUG)
     signature = request.headers.get("X-Hub-Signature-256", "")
     if not signature.startswith("sha256="):
         return False
@@ -36,6 +36,35 @@ def _verify_signature(request) -> bool:
         digestmod=hashlib.sha256,
     ).hexdigest()
     return hmac.compare_digest(signature[7:], expected)
+
+
+def _allowed_whatsapp_redirect_uris() -> set[str]:
+    allowed: set[str] = {"opd-doctor://whatsapp-callback"}
+    for attr in (
+        "DOCTOR_WEB_WHATSAPP_REDIRECT_URI",
+        "META_EMBEDDED_SIGNUP_REDIRECT_URI",
+    ):
+        val = (getattr(settings, attr, "") or "").strip()
+        if val:
+            allowed.add(val)
+    extra = (getattr(settings, "WHATSAPP_REDIRECT_URI_ALLOWLIST", "") or "").strip()
+    for part in extra.split(","):
+        part = part.strip()
+        if part:
+            allowed.add(part)
+    return allowed
+
+
+def resolve_whatsapp_redirect_uri(candidate: str | None) -> str:
+    """Return an allowlisted redirect URI; fall back to default deep link."""
+    raw = (candidate or "").strip()
+    allowed = _allowed_whatsapp_redirect_uris()
+    if raw and raw in allowed:
+        return raw
+    configured = (getattr(settings, "DOCTOR_WEB_WHATSAPP_REDIRECT_URI", "") or "").strip()
+    if configured and configured in allowed:
+        return configured
+    return "opd-doctor://whatsapp-callback"
 
 
 def _contacts_by_wa_id(value: dict[str, Any]) -> dict[str, str]:
@@ -297,13 +326,9 @@ class EmbeddedSignupPageView(View):
                 status=400,
                 content_type="text/plain",
             )
-        redirect_uri = (request.GET.get("redirect_uri") or "").strip()
-        if not redirect_uri:
-            redirect_uri = (
-                getattr(settings, "DOCTOR_WEB_WHATSAPP_REDIRECT_URI", "") or ""
-            ).strip()
-        if not redirect_uri:
-            redirect_uri = "opd-doctor://whatsapp-callback"
+        redirect_uri = resolve_whatsapp_redirect_uri(
+            request.GET.get("redirect_uri")
+        )
         return render(
             request,
             "whatsapp/embedded_signup.html",

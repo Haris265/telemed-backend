@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from django.db.models import Q
+from django.db.models import Count, Prefetch, Q
 from django.db.models.deletion import ProtectedError
 from django.http import HttpResponse
 from django.utils import timezone
@@ -204,7 +204,16 @@ class SuperadminClinicListView(generics.ListCreateAPIView):
             qs = qs.filter(is_active=True)
         else:
             qs = qs.filter(is_active=active.lower() in ("1", "true", "yes"))
-        return qs.order_by("-created_at", "-id")
+        # Prefetch related rows used by ClinicBillingSerializer method fields
+        # so list pages avoid per-clinic query fan-out.
+        return qs.prefetch_related(
+            "clinic_admins__user",
+            "subscriptions__package",
+            "invoices__package",
+            "invoices__subscription",
+            "ledger_entries",
+            "payments",
+        ).order_by("-created_at", "-id")
 
 
 class SuperadminClinicDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -678,12 +687,22 @@ class ClinicLedgerListView(generics.ListAPIView):
 
 
 def _clinic_doctors_qs(request):
+    clinic = _clinic_for(request)
     return (
         DoctorProfile.objects.filter(
-            doctor_clinics__clinic=_clinic_for(request),
+            doctor_clinics__clinic=clinic,
         )
         .select_related("user", "clinic")
-        .prefetch_related("specialities", "subscriptions", "bank_accounts")
+        .prefetch_related(
+            "specialities",
+            "subscriptions",
+            "bank_accounts",
+            Prefetch(
+                "doctor_clinics",
+                queryset=DoctorClinic.objects.filter(clinic=clinic),
+                to_attr="_clinic_links_for_request",
+            ),
+        )
         .distinct()
     )
 
@@ -823,8 +842,10 @@ class ClinicDoctorImportView(APIView):
 
 
 def _clinic_appointments_qs(request):
-    return Appointment.objects.filter(clinic=_clinic_for(request)).select_related(
-        "patient", "doctor", "clinic"
+    return (
+        Appointment.objects.filter(clinic=_clinic_for(request))
+        .select_related("patient", "doctor", "clinic")
+        .annotate(_attachment_count=Count("attachments"))
     )
 
 

@@ -170,7 +170,8 @@ SIMPLE_JWT = {
 META_WA_TOKEN = os.getenv("META_WA_TOKEN", "").strip()
 META_WA_PHONE_NUMBER_ID = os.getenv("META_WA_PHONE_NUMBER_ID", "").strip()
 META_WA_WABA_ID = os.getenv("META_WA_WABA_ID", "").strip()
-META_WA_VERIFY_TOKEN = os.getenv("META_WA_VERIFY_TOKEN", "telemed-verify-token").strip()
+# Empty default — Meta webhook verify fails closed until env is set.
+META_WA_VERIFY_TOKEN = os.getenv("META_WA_VERIFY_TOKEN", "").strip()
 META_WA_APP_SECRET = os.getenv("META_WA_APP_SECRET", "").strip()
 CLINIC_WHATSAPP_NUMBER = os.getenv("CLINIC_WHATSAPP_NUMBER", "").strip()
 
@@ -187,6 +188,23 @@ META_GRAPH_VERSION = os.getenv("META_GRAPH_VERSION", "v21.0").strip() or "v21.0"
 DOCTOR_WEB_WHATSAPP_REDIRECT_URI = os.getenv(
     "DOCTOR_WEB_WHATSAPP_REDIRECT_URI", ""
 ).strip()
+# Comma-separated extra allowlisted redirect URIs for Embedded Signup deep links.
+WHATSAPP_REDIRECT_URI_ALLOWLIST = os.getenv(
+    "WHATSAPP_REDIRECT_URI_ALLOWLIST", ""
+).strip()
+
+# Production hardening (when DEBUG=False)
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_SSL_REDIRECT = os.getenv("DJANGO_SECURE_SSL_REDIRECT", "1").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_SECURE_HSTS_SECONDS", "31536000"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
 
 # Voice note → Roman Urdu summary / payment slip OCR (Google Gemini)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
@@ -266,3 +284,6 @@ VENDOR_CLINIC_WEBHOOK_SECRET = os.getenv("VENDOR_CLINIC_WEBHOOK_SECRET", "").str
 DATA_UPLOAD_MAX_MEMORY_SIZE = int(
     os.getenv("DATA_UPLOAD_MAX_MEMORY_SIZE", str(32 * 1024 * 1024))
 )
+
+# Load production system checks (config.E001 / config.E002).
+import config.checks  # noqa: E402,F401

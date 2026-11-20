@@ -5,8 +5,7 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes:
       - telemed_redis_data:/data
-    ports:
-      - "6380:6379"
+    # No host port publish — Redis stays on the Docker network only.
     expose:
       - "6379"
 

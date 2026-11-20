@@ -11,6 +11,7 @@ from catalog.models import DoctorProfile, Speciality
 from catalog.serializers import SpecialitySerializer
 
 from .models import PatientProfile, SymptomCheck
+from .services.mr_number import create_patient
 
 User = get_user_model()
 
@@ -45,8 +46,24 @@ def issue_tokens_for_user(user: User) -> dict:
 class PatientProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = PatientProfile
-        fields = ("id", "uuid", "phone", "name", "is_verified", "created_at", "updated_at")
-        read_only_fields = ("uuid", "phone", "is_verified", "created_at", "updated_at")
+        fields = (
+            "id",
+            "uuid",
+            "phone",
+            "name",
+            "mr_number",
+            "is_verified",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "uuid",
+            "phone",
+            "mr_number",
+            "is_verified",
+            "created_at",
+            "updated_at",
+        )
 
 
 class PatientDetailSerializer(PatientProfileSerializer):
@@ -112,7 +129,7 @@ class VerifyOtpSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     {"name": "Full name is required for new patients."}
                 )
-            patient = PatientProfile.objects.create(
+            patient = create_patient(
                 phone=phone,
                 name=name_in,
                 is_verified=True,

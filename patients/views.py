@@ -151,7 +151,6 @@ class PatientSpecialityListView(generics.ListAPIView):
 class PatientDoctorListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated, IsPatient]
     serializer_class = PatientDoctorSerializer
-    pagination_class = None
 
     def get_queryset(self):
         qs = (
@@ -241,22 +240,30 @@ class PatientDoctorClinicsView(APIView):
         return Response({"doctor_uuid": str(doctor.uuid), "clinics": results})
 
 
-class PatientAppointmentListCreateView(APIView):
+class PatientAppointmentListCreateView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated, IsPatient]
+    serializer_class = AppointmentSerializer
 
-    def get(self, request):
-        patient = _patient_for_user(request.user)
+    def get_queryset(self):
+        patient = _patient_for_user(self.request.user)
         if not patient:
-            return Response({"detail": "Patient profile not found."}, status=404)
+            return Appointment.objects.none()
         qs = (
             Appointment.objects.filter(patient=patient)
             .select_related("doctor", "clinic")
+            .annotate(_attachment_count=Count("attachments"))
             .order_by("-token_date", "token_number", "-created_at")
         )
-        status_filter = request.query_params.get("status")
+        status_filter = self.request.query_params.get("status")
         if status_filter:
             qs = qs.filter(status=status_filter)
-        return Response(AppointmentSerializer(qs, many=True).data)
+        return qs
+
+    def list(self, request, *args, **kwargs):
+        patient = _patient_for_user(request.user)
+        if not patient:
+            return Response({"detail": "Patient profile not found."}, status=404)
+        return super().list(request, *args, **kwargs)
 
     def post(self, request):
         patient = _patient_for_user(request.user)

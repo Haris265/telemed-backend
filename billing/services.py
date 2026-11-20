@@ -9,6 +9,16 @@ from .models import ClinicSubscription, Invoice, LedgerEntry, Payment, PurchaseR
 
 
 def clinic_ledger_balance(clinic) -> Decimal:
+    # Prefer prefetched ledger_entries when present (list views).
+    if (
+        hasattr(clinic, "_prefetched_objects_cache")
+        and "ledger_entries" in clinic._prefetched_objects_cache
+    ):
+        entries = list(clinic.ledger_entries.all())
+        if not entries:
+            return Decimal("0.00")
+        entries.sort(key=lambda e: (e.created_at, e.id), reverse=True)
+        return entries[0].balance_after
     last = (
         LedgerEntry.objects.filter(clinic=clinic)
         .order_by("-created_at", "-id")
@@ -34,8 +44,7 @@ def _current_or_latest_subscription(clinic):
     expire_subscriptions(clinic)
     today = timezone.localdate()
     active = (
-        ClinicSubscription.objects.filter(
-            clinic=clinic,
+        clinic.subscriptions.filter(
             status=ClinicSubscription.Status.ACTIVE,
             is_active=True,
             start_date__lte=today,
@@ -48,8 +57,7 @@ def _current_or_latest_subscription(clinic):
     if active:
         return active, "active"
     latest = (
-        ClinicSubscription.objects.filter(clinic=clinic)
-        .select_related("package")
+        clinic.subscriptions.select_related("package")
         .order_by("-end_date", "-id")
         .first()
     )
@@ -100,8 +108,7 @@ def clinic_payment_summary(clinic) -> dict:
     sub, package_status = _current_or_latest_subscription(clinic)
 
     blocking = (
-        Invoice.objects.filter(
-            clinic=clinic,
+        clinic.invoices.filter(
             status__in=(
                 Invoice.Status.PENDING,
                 Invoice.Status.PENDING_VERIFICATION,
@@ -175,9 +182,9 @@ def clinic_access_state(clinic) -> dict:
     expire_subscriptions(clinic)
     today = timezone.localdate()
 
+    # Use related managers so prefetch_related on list views is honored.
     pending_offer = (
-        ClinicSubscription.objects.filter(
-            clinic=clinic,
+        clinic.subscriptions.filter(
             status=ClinicSubscription.Status.PENDING_CLINIC,
             is_active=True,
         )
@@ -186,8 +193,7 @@ def clinic_access_state(clinic) -> dict:
         .first()
     )
     blocking_invoice = (
-        Invoice.objects.filter(
-            clinic=clinic,
+        clinic.invoices.filter(
             status__in=(
                 Invoice.Status.PENDING,
                 Invoice.Status.PENDING_VERIFICATION,
@@ -199,8 +205,7 @@ def clinic_access_state(clinic) -> dict:
         .first()
     )
     active = (
-        ClinicSubscription.objects.filter(
-            clinic=clinic,
+        clinic.subscriptions.filter(
             status=ClinicSubscription.Status.ACTIVE,
             is_active=True,
             start_date__lte=today,

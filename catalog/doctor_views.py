@@ -485,9 +485,12 @@ class DoctorDashboardView(APIView):
         base_qs = Appointment.objects.filter(doctor=doctor)
         today_qs = base_qs.filter(token_date=today)
 
+        from django.db.models import Count
+
         upcoming_today = (
             today_qs.filter(status=Appointment.Status.UPCOMING)
             .select_related("patient", "doctor")
+            .annotate(_attachment_count=Count("attachments"))
             .order_by("token_number", "scheduled_at")
         )
         future_bookings = base_qs.filter(
@@ -523,12 +526,15 @@ class DoctorDashboardView(APIView):
 class DoctorAppointmentListView(generics.ListAPIView):
     permission_classes = [IsDoctor]
     serializer_class = AppointmentSerializer
-    pagination_class = None
 
     def get_queryset(self):
+        from django.db.models import Count
+
         doctor = self.request.user.doctor_profile
-        qs = Appointment.objects.filter(doctor=doctor).select_related(
-            "patient", "doctor", "clinic"
+        qs = (
+            Appointment.objects.filter(doctor=doctor)
+            .select_related("patient", "doctor", "clinic")
+            .annotate(_attachment_count=Count("attachments"))
         )
         today = timezone.localdate()
 
@@ -566,7 +572,9 @@ class DoctorAppointmentListView(generics.ListAPIView):
         data = ser.validated_data
 
         if data.get("create_patient"):
-            patient = PatientProfile.objects.create(
+            from patients.services.mr_number import create_patient
+
+            patient = create_patient(
                 phone=data["new_patient_phone"],
                 name=data["new_patient_name"],
                 is_verified=True,

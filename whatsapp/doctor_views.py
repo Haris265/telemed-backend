@@ -173,13 +173,11 @@ class DoctorWhatsAppSessionView(APIView):
         account.save(update_fields=["status", "last_error", "updated_at"])
 
         state = _make_state(doctor.id)
-        redirect_uri = str(
+        from .views import resolve_whatsapp_redirect_uri
+
+        redirect_uri = resolve_whatsapp_redirect_uri(
             request.data.get("redirect_uri")
-            or getattr(settings, "DOCTOR_WEB_WHATSAPP_REDIRECT_URI", "")
-            or ""
-        ).strip()
-        if not redirect_uri:
-            redirect_uri = "opd-doctor://whatsapp-callback"
+        )
         base = _signup_base_url(request)
         sep = "&" if "?" in base else "?"
         signup_url = f"{base}{sep}{urlencode({'state': state, 'redirect_uri': redirect_uri})}"

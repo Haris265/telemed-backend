@@ -189,6 +189,13 @@ def build_detail_payload(
             "gross_fees": str(gross),
             "clinic_commission_total": str(clinic_total),
             "doctor_earnings_total": str(doctor_total),
+            # Earnings totals are from the recent appointments window only;
+            # status/count aggregates above use the full (date-filtered) range.
+            "earnings_window": {
+                "source": "recent_appointments",
+                "limit": 50,
+                "appointments_in_window": len(appts),
+            },
         },
         "patients": patients,
         "appointments": [appointment_row(a, link) for a in appts],

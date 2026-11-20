@@ -21,8 +21,10 @@ from assistant.redis_client import AssistantRedisUnavailable
 
 
 def _playground_allowed() -> bool:
-    # Flag-only so production can keep DEBUG=False and still use playground.
-    return sa.playground_enabled()
+    # Require DEBUG so a mis-set flag cannot expose booking playground in prod.
+    from django.conf import settings
+
+    return bool(settings.DEBUG) and sa.playground_enabled()
 
 
 class PlaygroundGateMixin:

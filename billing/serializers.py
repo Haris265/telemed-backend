@@ -727,6 +727,10 @@ class ClinicDoctorListSerializer(DoctorProfileSerializer):
         clinic = self.context.get("clinic")
         if clinic is None:
             return None
+        # Prefer prefetch from ClinicDoctorListView (_clinic_links_for_request).
+        cached = getattr(obj, "_clinic_links_for_request", None)
+        if cached is not None:
+            return cached[0] if cached else None
         return clinic_link_for(obj, clinic)
 
     def get_on_vacation(self, obj: DoctorProfile) -> bool:
@@ -1036,7 +1040,9 @@ class ClinicAppointmentCreateSerializer(serializers.Serializer):
                 patient.name = name
                 patient.save(update_fields=["name"])
         else:
-            patient = PatientProfile.objects.create(
+            from patients.services.mr_number import create_patient
+
+            patient = create_patient(
                 phone=phone,
                 name=name,
                 is_verified=True,
