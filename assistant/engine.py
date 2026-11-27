@@ -44,7 +44,7 @@ FALLBACK_REPLY = (
 )
 LLM_AUTH_REPLY = (
     "LLM authentication failed. Check CHATBOT_LLM_API_KEY "
-    "(OpenRouter/provider key is invalid or revoked)."
+    "(Nebius/provider key is invalid or revoked)."
 )
 PATIENT_LIMIT_NOTICE = (
     "You have reached this month's message limit with this clinic assistant. "

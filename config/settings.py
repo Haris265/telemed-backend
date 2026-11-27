@@ -220,15 +220,18 @@ GEMINI_FAQ_MODEL = (
 )
 
 # Clinic Assistant (LangChain receptionist)
-CHATBOT_LLM_PROVIDER = os.getenv("CHATBOT_LLM_PROVIDER", "openrouter").strip() or "openrouter"
+CHATBOT_LLM_PROVIDER = os.getenv("CHATBOT_LLM_PROVIDER", "nebius").strip() or "nebius"
 CHATBOT_LLM_API_KEY = os.getenv("CHATBOT_LLM_API_KEY", "").strip()
 CHATBOT_LLM_MODEL = (
-    os.getenv("CHATBOT_LLM_MODEL", "deepseek/deepseek-v4.1-flash").strip()
-    or "deepseek/deepseek-v4.1-flash"
+    os.getenv("CHATBOT_LLM_MODEL", "Qwen/Qwen3.8-27B").strip() or "Qwen/Qwen3.8-27B"
+)
+_default_llm_base = (
+    "https://api.studio.nebius.ai/v1"
+    if CHATBOT_LLM_PROVIDER == "nebius"
+    else "https://openrouter.ai/api/v1"
 )
 CHATBOT_LLM_BASE_URL = (
-    os.getenv("CHATBOT_LLM_BASE_URL", "https://openrouter.ai/api/v1").strip()
-    or "https://openrouter.ai/api/v1"
+    os.getenv("CHATBOT_LLM_BASE_URL", _default_llm_base).strip() or _default_llm_base
 )
 CHATBOT_LLM_TEMPERATURE = float(os.getenv("CHATBOT_LLM_TEMPERATURE", "0.3"))
 CHATBOT_LLM_TIMEOUT_SECONDS = float(os.getenv("CHATBOT_LLM_TIMEOUT_SECONDS", "30"))
