@@ -1,65 +1,89 @@
-services:
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
-    volumes:
-      - telemed_redis_data:/data
-    # No host port publish — Redis stays on the Docker network only.
-    expose:
-      - "6379"
+name: ${PROJECT_NAME:-telemed}_${ENV_TYPE:-prod}
 
-  backend:
-    build: .
-    restart: unless-stopped
-    env_file:
-      - .env
+services:
+  db:
+    container_name: ${PROJECT_NAME:-telemed}_${ENV_TYPE:-prod}_db
+    image: postgres:16-alpine
+    restart: always
+    env_file: .env
     environment:
-      DATABASE_URL: sqlite
+      POSTGRES_DB: ${POSTGRES_DB:-telemed}
+      POSTGRES_USER: ${POSTGRES_USER:-telemed}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-telemed}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    container_name: ${PROJECT_NAME:-telemed}_${ENV_TYPE:-prod}_redis
+    image: redis:7-alpine
+    restart: always
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+
+  web:
+    container_name: ${PROJECT_NAME:-telemed}_${ENV_TYPE:-prod}_app
+    build: .
+    restart: always
+    env_file: .env
+    environment: &app_env
+      DATABASE_URL: postgres://${POSTGRES_USER:-telemed}:${POSTGRES_PASSWORD:-telemed}@db:5432/${POSTGRES_DB:-telemed}
       USE_REDIS: "1"
       REDIS_URL: redis://redis:6379/0
       ASSISTANT_REDIS_URL: redis://redis:6379/1
-    volumes:
-      - ./data:/app/data
-      - telemed_media_data:/app/media
-      - telemed_static_data:/app/staticfiles
-    expose:
-      - "8000"
-    depends_on:
-      - redis
-
-  reminders:
-    build: .
-    restart: unless-stopped
-    env_file:
-      - .env
-    environment:
-      DATABASE_URL: sqlite
-      USE_REDIS: "1"
-      REDIS_URL: redis://redis:6379/0
+      CLINIC_PORTAL_BOT_REDIS_URL: redis://redis:6379/3
+      CELERY_BROKER_URL: redis://redis:6379/2
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
       TZ: Asia/Karachi
     volumes:
-      - ./data:/app/data
-      - telemed_media_data:/app/media
-      - telemed_static_data:/app/staticfiles
-      - ./docker/reminder-loop.sh:/app/docker/reminder-loop.sh:ro
-    entrypoint: ["/bin/sh", "/app/docker/reminder-loop.sh"]
-    depends_on:
-      - backend
-
-  nginx:
-    image: nginx:alpine
-    restart: unless-stopped
+      - .:/app
+      - media_data:/app/media
     ports:
-      - "7089:80"
-    volumes:
-      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      - telemed_media_data:/app/media:ro
-      - telemed_static_data:/app/staticfiles:ro
+      - "${HOST_PORT:-8000}:${CONTAINER_PORT:-8000}"
+    # Local default: runserver. Set USE_GUNICORN=true for migrate + gunicorn.
+    command: >
+      bash -c "if [ \"$${USE_GUNICORN:-false}\" = \"true\" ]; then
+        python manage.py migrate --noinput &&
+        python manage.py collectstatic --noinput &&
+        gunicorn config.wsgi:application --bind 0.0.0.0:$${CONTAINER_PORT:-8000} --workers 3 --timeout 60;
+      else
+        python manage.py migrate --noinput &&
+        python manage.py runserver 0.0.0.0:$${CONTAINER_PORT:-8000};
+      fi"
     depends_on:
-      - backend
+      - db
+      - redis
+
+  celery_worker:
+    container_name: ${PROJECT_NAME:-telemed}_${ENV_TYPE:-prod}_worker
+    build: .
+    restart: always
+    env_file: .env
+    environment:
+      <<: *app_env
+    volumes:
+      - .:/app
+      - media_data:/app/media
+    command: celery -A config worker -l info --concurrency=2
+    depends_on:
+      - db
+      - redis
+      - web
+
+  celery_beat:
+    container_name: ${PROJECT_NAME:-telemed}_${ENV_TYPE:-prod}_beat
+    build: .
+    restart: always
+    env_file: .env
+    environment:
+      <<: *app_env
+    volumes:
+      - .:/app
+    command: celery -A config beat -l info
+    depends_on:
+      - celery_worker
 
 volumes:
-  telemed_media_data:
-  telemed_static_data:
-  telemed_redis_data:
+  postgres_data:
+  redis_data:
+  media_data:

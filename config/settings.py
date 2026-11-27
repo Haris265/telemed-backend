@@ -3,6 +3,7 @@ from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
+from celery.schedules import crontab
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -41,10 +42,12 @@ INSTALLED_APPS = [
     "marketing",
     "assistant",
     "billing",
+    "clinic_bot",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -110,6 +113,14 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+    },
+}
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
@@ -270,6 +281,59 @@ ASSISTANT_MESSAGE_CONTENT_MAX_CHARS = int(
 ASSISTANT_USER_INPUT_MAX_CHARS = int(os.getenv("ASSISTANT_USER_INPUT_MAX_CHARS", "1000"))
 ASSISTANT_MAX_SESSION_TURNS = int(os.getenv("ASSISTANT_MAX_SESSION_TURNS", "300"))
 
+# Clinic Portal in-app bot (separate from WhatsApp/patient assistant)
+# Use Redis DB 3 — DB 0 app cache, DB 1 assistant, DB 2 Celery
+_default_clinic_bot_redis = (
+    REDIS_URL.rsplit("/", 1)[0] + "/3" if REDIS_URL else "redis://127.0.0.1:6379/3"
+)
+CLINIC_PORTAL_BOT_REDIS_URL = (
+    os.getenv("CLINIC_PORTAL_BOT_REDIS_URL", _default_clinic_bot_redis).strip()
+    or _default_clinic_bot_redis
+)
+CLINIC_PORTAL_BOT_LLM_PROVIDER = os.getenv("CLINIC_PORTAL_BOT_LLM_PROVIDER", "").strip()
+CLINIC_PORTAL_BOT_LLM_API_KEY = os.getenv("CLINIC_PORTAL_BOT_LLM_API_KEY", "").strip()
+CLINIC_PORTAL_BOT_LLM_MODEL = os.getenv("CLINIC_PORTAL_BOT_LLM_MODEL", "").strip()
+CLINIC_PORTAL_BOT_LLM_BASE_URL = os.getenv("CLINIC_PORTAL_BOT_LLM_BASE_URL", "").strip()
+CLINIC_PORTAL_BOT_LLM_TEMPERATURE = float(
+    os.getenv(
+        "CLINIC_PORTAL_BOT_LLM_TEMPERATURE",
+        str(CHATBOT_LLM_TEMPERATURE),
+    )
+)
+CLINIC_PORTAL_BOT_LLM_TIMEOUT_SECONDS = float(
+    os.getenv(
+        "CLINIC_PORTAL_BOT_LLM_TIMEOUT_SECONDS",
+        str(CHATBOT_LLM_TIMEOUT_SECONDS),
+    )
+)
+CLINIC_PORTAL_BOT_LLM_MAX_RETRIES = int(
+    os.getenv(
+        "CLINIC_PORTAL_BOT_LLM_MAX_RETRIES",
+        str(CHATBOT_LLM_MAX_RETRIES),
+    )
+)
+CLINIC_PORTAL_BOT_SESSION_TTL_SECONDS = int(
+    os.getenv("CLINIC_PORTAL_BOT_SESSION_TTL_SECONDS", "604800")
+)
+CLINIC_PORTAL_BOT_MAX_SESSION_MESSAGES = int(
+    os.getenv("CLINIC_PORTAL_BOT_MAX_SESSION_MESSAGES", "20")
+)
+CLINIC_PORTAL_BOT_MAX_TOOL_ROUNDS = int(
+    os.getenv("CLINIC_PORTAL_BOT_MAX_TOOL_ROUNDS", "6")
+)
+CLINIC_PORTAL_BOT_TURN_TIME_BUDGET_SECONDS = float(
+    os.getenv("CLINIC_PORTAL_BOT_TURN_TIME_BUDGET_SECONDS", "45")
+)
+CLINIC_PORTAL_BOT_TOOL_RESULT_MAX_CHARS = int(
+    os.getenv("CLINIC_PORTAL_BOT_TOOL_RESULT_MAX_CHARS", "4000")
+)
+CLINIC_PORTAL_BOT_REPLY_MAX_CHARS = int(
+    os.getenv("CLINIC_PORTAL_BOT_REPLY_MAX_CHARS", "2500")
+)
+CLINIC_PORTAL_BOT_USER_INPUT_MAX_CHARS = int(
+    os.getenv("CLINIC_PORTAL_BOT_USER_INPUT_MAX_CHARS", "2000")
+)
+
 # Vendor gateway — inbound HMAC (bot secrets) + outbound send API keys
 VENDOR_PARENT_BOT_SECRET = os.getenv("VENDOR_PARENT_BOT_SECRET", "").strip()
 VENDOR_CLINIC_BOT_SECRET = os.getenv("VENDOR_CLINIC_BOT_SECRET", "").strip()
@@ -284,6 +348,28 @@ VENDOR_CLINIC_WEBHOOK_SECRET = os.getenv("VENDOR_CLINIC_WEBHOOK_SECRET", "").str
 DATA_UPLOAD_MAX_MEMORY_SIZE = int(
     os.getenv("DATA_UPLOAD_MAX_MEMORY_SIZE", str(32 * 1024 * 1024))
 )
+
+# Celery (Redis broker; beat schedules follow-up reminders + subscription expiry)
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "").strip() or REDIS_URL
+CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", "").strip() or CELERY_BROKER_URL
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_ENABLE_UTC = True
+CELERY_TASK_TRACK_STARTED = True
+CELERY_TASK_ACKS_LATE = True
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+CELERY_BEAT_SCHEDULE = {
+    "send-follow-up-reminders": {
+        "task": "appointments.send_follow_up_reminders",
+        "schedule": crontab(minute=0, hour=8),
+    },
+    "expire-subscriptions": {
+        "task": "billing.expire_subscriptions",
+        "schedule": crontab(minute=5, hour=0),
+    },
+}
 
 # Load production system checks (config.E001 / config.E002).
 import config.checks  # noqa: E402,F401
