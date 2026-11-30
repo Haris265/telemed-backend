@@ -1,4 +1,5 @@
 import logging
+import uuid
 from datetime import time
 
 from django.conf import settings
@@ -23,6 +24,7 @@ from appointments.services import (
     queue_info,
     upcoming_available_dates,
 )
+from assistant.vendor.outbound import VendorOutboundError, send_vendor_message
 from catalog.booking_eligibility import not_on_vacation_q
 from catalog.models import Clinic, DoctorAvailability, DoctorClinic, DoctorProfile, Speciality
 from catalog.serializers import (
@@ -87,16 +89,33 @@ class RequestOtpView(APIView):
         ser.is_valid(raise_exception=True)
         phone = ser.validated_data["phone"]
         otp = generate_otp()
-        cache.set(f"otp:{phone}", otp, timeout=300)
-
+        channel = getattr(settings, "OTP_VENDOR_CHANNEL", "clinic") or "clinic"
         body = (
-            f"Your PatientCare login OTP is: {otp}\n"
-            "It expires in 5 minutes."
+            f"Your PatientCare verification code is {otp}.\n"
+            "This code expires in 5 minutes. Do not share it with anyone."
         )
         try:
-            MetaWhatsAppClient().send_text(phone, body)
-        except Exception:
-            logger.exception("Failed sending OTP WhatsApp to %s", phone)
+            send_vendor_message(
+                channel=channel,
+                number=phone,
+                message=body,
+                type="otp",
+                ttl_seconds=300,
+                idempotency_key=f"otp-{phone}-{uuid.uuid4().hex[:12]}",
+            )
+        except VendorOutboundError as exc:
+            logger.exception(
+                "Failed sending OTP via vendor channel=%s phone=%s: %s",
+                channel,
+                phone,
+                exc,
+            )
+            return Response(
+                {"detail": "Unable to send verification code. Please try again."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        cache.set(f"otp:{phone}", otp, timeout=300)
 
         patient = PatientProfile.objects.filter(phone=phone).first()
         payload = {

@@ -281,6 +281,9 @@ VENDOR_CLINIC_BOT_SECRET_OLD = os.getenv("VENDOR_CLINIC_BOT_SECRET_OLD", "").str
 VENDOR_GATEWAY_BASE_URL = os.getenv("VENDOR_GATEWAY_BASE_URL", "").strip()
 VENDOR_PARENT_API_KEY = os.getenv("VENDOR_PARENT_API_KEY", "").strip()
 VENDOR_CLINIC_API_KEY = os.getenv("VENDOR_CLINIC_API_KEY", "").strip()
+# Patient login OTP outbound channel: clinic | parent
+_otp_channel = os.getenv("OTP_VENDOR_CHANNEL", "clinic").strip().lower() or "clinic"
+OTP_VENDOR_CHANNEL = _otp_channel if _otp_channel in ("clinic", "parent") else "clinic"
 # Stored for a later phase (status webhook not implemented yet)
 VENDOR_PARENT_WEBHOOK_SECRET = os.getenv("VENDOR_PARENT_WEBHOOK_SECRET", "").strip()
 VENDOR_CLINIC_WEBHOOK_SECRET = os.getenv("VENDOR_CLINIC_WEBHOOK_SECRET", "").strip()

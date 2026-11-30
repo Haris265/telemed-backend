@@ -1,9 +1,10 @@
 """Patient MR number allocation tests."""
 
 import re
+from unittest.mock import patch
 
 from django.db import transaction
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
 
 from patients.models import PatientProfile
@@ -50,14 +51,20 @@ class MrNumberCreateTests(TestCase):
         p.refresh_from_db()
         self.assertEqual(p.mr_number, first)
 
-    def test_otp_verify_returns_mr_number(self):
+    @override_settings(DEBUG=True)
+    @patch("patients.views.send_vendor_message")
+    def test_otp_verify_returns_mr_number(self, mock_send):
+        mock_send.return_value = {"success": True, "jobId": "job_mr", "status": "queued"}
         client = APIClient()
         phone = "03009998887"
-        # Fixed OTP path
-        client.post("/api/patient/auth/request-otp/", {"phone": phone}, format="json")
+        req = client.post(
+            "/api/patient/auth/request-otp/", {"phone": phone}, format="json"
+        )
+        self.assertEqual(req.status_code, 200)
+        otp = req.data["otp"]
         res = client.post(
             "/api/patient/auth/verify-otp/",
-            {"phone": phone, "otp": "123456", "name": "OTP Patient"},
+            {"phone": phone, "otp": otp, "name": "OTP Patient"},
             format="json",
         )
         self.assertEqual(res.status_code, 200)
