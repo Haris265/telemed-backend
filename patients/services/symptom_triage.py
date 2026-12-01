@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Iterable
 
-from catalog.models import Speciality
+from django.db.models import QuerySet
+
+from catalog.models import DoctorProfile, Speciality
 
 DISCLAIMER = (
     "This tool offers general guidance only and is not a medical diagnosis. "
@@ -177,4 +180,25 @@ def triage_symptoms(symptoms_text: str) -> TriageResult:
         urgency=urgency,
         summary=summary,
         recommended_specialities=recommended,
+    )
+
+
+def doctors_for_specialities(
+    specialities: Iterable[Speciality],
+    *,
+    limit: int = 20,
+) -> QuerySet[DoctorProfile]:
+    """Active clinic-linked doctors matching the recommended specialities."""
+    spec_ids = [s.pk for s in specialities if getattr(s, "pk", None)]
+    if not spec_ids:
+        return DoctorProfile.objects.none()
+    return (
+        DoctorProfile.objects.filter(
+            is_active=True,
+            specialities__id__in=spec_ids,
+            doctor_clinics__isnull=False,
+        )
+        .prefetch_related("specialities")
+        .distinct()
+        .order_by("first_name", "last_name")[:limit]
     )

@@ -185,6 +185,11 @@ META_WA_WABA_ID = os.getenv("META_WA_WABA_ID", "").strip()
 META_WA_VERIFY_TOKEN = os.getenv("META_WA_VERIFY_TOKEN", "").strip()
 META_WA_APP_SECRET = os.getenv("META_WA_APP_SECRET", "").strip()
 CLINIC_WHATSAPP_NUMBER = os.getenv("CLINIC_WHATSAPP_NUMBER", "").strip()
+# Patient app support/contact number (public GET /api/patient/contact-phone/).
+PATIENT_CONTACT_PHONE = os.getenv("PATIENT_CONTACT_PHONE", "+923555343171").strip()
+PATIENT_CONTACT_PHONE_DISPLAY = os.getenv(
+    "PATIENT_CONTACT_PHONE_DISPLAY", "+92 355 5343171"
+).strip()
 
 # Per-doctor Embedded Signup (Meta WhatsApp Cloud API)
 META_APP_ID = os.getenv("META_APP_ID", "").strip()

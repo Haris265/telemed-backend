@@ -8,6 +8,7 @@ from .views import (
     PatientAppointmentListCreateView,
     PatientAppointmentQueueView,
     PatientClinicDetailView,
+    PatientContactPhoneView,
     PatientDoctorAvailabilityView,
     PatientDoctorClinicsView,
     PatientDoctorListView,
@@ -21,6 +22,11 @@ from .views import (
 
 urlpatterns = [
     path("clinic/", ClinicInfoView.as_view(), name="patient-clinic"),
+    path(
+        "contact-phone/",
+        PatientContactPhoneView.as_view(),
+        name="patient-contact-phone",
+    ),
     path("auth/request-otp/", RequestOtpView.as_view(), name="patient-request-otp"),
     path("auth/verify-otp/", VerifyOtpView.as_view(), name="patient-verify-otp"),
     path("me/", MeView.as_view(), name="patient-me"),

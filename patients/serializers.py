@@ -297,6 +297,7 @@ class SymptomCheckRequestSerializer(serializers.Serializer):
 
 class SymptomCheckResultSerializer(serializers.ModelSerializer):
     recommended_specialities = SpecialitySerializer(many=True, read_only=True)
+    recommended_doctors = serializers.SerializerMethodField()
     disclaimer = serializers.SerializerMethodField()
     symptoms = serializers.CharField(source="symptoms_text", read_only=True)
 
@@ -309,6 +310,7 @@ class SymptomCheckResultSerializer(serializers.ModelSerializer):
             "summary",
             "disclaimer",
             "recommended_specialities",
+            "recommended_doctors",
             "created_at",
         )
 
@@ -316,3 +318,9 @@ class SymptomCheckResultSerializer(serializers.ModelSerializer):
         from .services.symptom_triage import DISCLAIMER
 
         return DISCLAIMER
+
+    def get_recommended_doctors(self, obj):
+        doctors = self.context.get("recommended_doctors")
+        if doctors is None:
+            return []
+        return PatientDoctorSerializer(doctors, many=True).data

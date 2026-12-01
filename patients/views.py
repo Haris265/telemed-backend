@@ -44,7 +44,7 @@ from .serializers import (
     VerifyOtpSerializer,
     generate_otp,
 )
-from .services.symptom_triage import triage_symptoms
+from .services.symptom_triage import doctors_for_specialities, triage_symptoms
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +74,27 @@ class ClinicInfoView(APIView):
                 "whatsapp_link": link,
                 "book_prefill": prefill,
                 "webhook_path": "/api/whatsapp/webhook/",
+            }
+        )
+
+
+class PatientContactPhoneView(APIView):
+    """Public support/contact number for the patient app."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        phone = (settings.PATIENT_CONTACT_PHONE or "").strip()
+        display = (settings.PATIENT_CONTACT_PHONE_DISPLAY or "").strip() or phone
+        digits = "".join(ch for ch in phone if ch.isdigit())
+        link = f"https://wa.me/{digits}" if digits else ""
+        return Response(
+            {
+                "phone": phone,
+                "display": display,
+                "digits": digits,
+                "whatsapp_link": link,
             }
         )
 
@@ -459,8 +480,14 @@ class SymptomCheckView(APIView):
         if result.recommended_specialities:
             check.recommended_specialities.set(result.recommended_specialities)
 
+        doctors = list(
+            doctors_for_specialities(result.recommended_specialities, limit=20)
+        )
         return Response(
-            SymptomCheckResultSerializer(check).data,
+            SymptomCheckResultSerializer(
+                check,
+                context={"recommended_doctors": doctors},
+            ).data,
             status=status.HTTP_201_CREATED,
         )
 
