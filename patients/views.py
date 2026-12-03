@@ -48,6 +48,9 @@ from .services.symptom_triage import doctors_for_specialities, triage_symptoms
 
 logger = logging.getLogger(__name__)
 
+TEST_OTP_PHONE = "923355562123"
+TEST_OTP_CODE = "123456"
+
 
 def _patient_for_user(user) -> PatientProfile | None:
     return getattr(user, "patient_profile", None) or PatientProfile.objects.filter(
@@ -98,8 +101,7 @@ class PatientContactPhoneView(APIView):
             }
         )
 
-TEST_OTP_PHONE = "923355562123"
-TEST_OTP_CODE = "123456"
+
 
 class RequestOtpView(APIView):
     permission_classes = [AllowAny]
