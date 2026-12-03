@@ -154,7 +154,7 @@ class RequestOtpView(APIView):
             )
         try:
             MetaWhatsAppClient().send_text(phone, body)
-        except Exception:
+        except Exception: 
             logger.exception("Failed sending OTP WhatsApp to %s", phone)
 
         patient = PatientProfile.objects.filter(phone=phone).first()
