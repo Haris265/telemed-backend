@@ -139,7 +139,7 @@ class RequestOtpView(APIView):
 
     def post(self, request):
         ser = RequestOtpSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)
+        ser.is_valid(raise_exception=True)   
         phone = ser.validated_data["phone"]
 
         test_otp = TEST_OTP_PHONES.get(phone) if isinstance(TEST_OTP_PHONES, dict) else None
@@ -152,9 +152,9 @@ class RequestOtpView(APIView):
 
         if test_otp is None:
             body = (
-            f"Your PatientCare login OTP is: {otp}\n"
-            "It expires in 5 minutes."
-        )
+                f"Your PatientCare login OTP is: {otp}\n"
+                "It expires in 5 minutes."
+            )
         try:
             MetaWhatsAppClient().send_text(phone, body)
         except Exception:
@@ -162,12 +162,12 @@ class RequestOtpView(APIView):
 
         patient = PatientProfile.objects.filter(phone=phone).first()
         payload = {
-        "detail": "OTP sent.",
-        "phone": phone,
-        "needs_name": patient is None or not (patient.name or "").strip(),
+            "detail": "OTP sent.",
+            "phone": phone,
+            "needs_name": patient is None or not (patient.name or "").strip(),
         }
         if settings.DEBUG:
-            payload["otp"] = otp
+            payload["otp"] = otp 
         return Response(payload)
 
 
