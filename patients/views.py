@@ -23,6 +23,7 @@ from appointments.services import (
     queue_info,
     upcoming_available_dates,
 )
+from assistant import phone
 from catalog.booking_eligibility import not_on_vacation_q
 from catalog.models import Clinic, DoctorAvailability, DoctorClinic, DoctorProfile, Speciality
 from catalog.serializers import (
@@ -48,7 +49,7 @@ from .services.symptom_triage import doctors_for_specialities, triage_symptoms
 
 logger = logging.getLogger(__name__)
 
-TEST_OTP_PHONE = "923355562123"
+TEST_OTP_PHONES = "923355562123"
 TEST_OTP_CODE = "123456"
 
 
@@ -138,17 +139,18 @@ class RequestOtpView(APIView):
         ser.is_valid(raise_exception=True)
         phone = ser.validated_data["phone"]
 
-        if phone == TEST_OTP_PHONE:
-            otp = TEST_OTP_CODE
+        if phone in TEST_OTP_PHONES:
+            otp = TEST_OTP_PHONES[phone]
         else:
             otp = generate_otp()
 
         cache.set(f"otp:{phone}", otp, timeout=300)
 
-        body = (
-            f"Your PatientCare login OTP is: {otp}\n"
-            "It expires in 5 minutes."
-        )
+        if phone not in TEST_OTP_PHONES:
+            body = (
+                f"Your PatientCare login OTP is: {otp}\n"
+                "It expires in 5 minutes."
+            )
         try:
             MetaWhatsAppClient().send_text(phone, body)
         except Exception:
