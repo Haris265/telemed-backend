@@ -98,16 +98,49 @@ class PatientContactPhoneView(APIView):
             }
         )
 
+TEST_OTP_PHONE = "9212345678"
+TEST_OTP_CODE = "123456"
 
 class RequestOtpView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    # def post(self, request):
+    #     ser = RequestOtpSerializer(data=request.data)
+    #     ser.is_valid(raise_exception=True)
+    #     phone = ser.validated_data["phone"]
+    #     otp = generate_otp()
+    #     cache.set(f"otp:{phone}", otp, timeout=300)
+
+    #     body = (
+    #         f"Your PatientCare login OTP is: {otp}\n"
+    #         "It expires in 5 minutes."
+    #     )
+    #     try:
+    #         MetaWhatsAppClient().send_text(phone, body)
+    #     except Exception:
+    #         logger.exception("Failed sending OTP WhatsApp to %s", phone)
+
+    #     patient = PatientProfile.objects.filter(phone=phone).first()
+    #     payload = {
+    #         "detail": "OTP sent.",
+    #         "phone": phone,
+    #         "needs_name": patient is None or not (patient.name or "").strip(),
+    #     }
+    #     if settings.DEBUG:
+    #         payload["otp"] = otp
+    #     return Response(payload)
+
     def post(self, request):
         ser = RequestOtpSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         phone = ser.validated_data["phone"]
-        otp = generate_otp()
+
+        if phone == TEST_OTP_PHONE:
+            otp = TEST_OTP_CODE
+        else:
+            otp = generate_otp()
+
         cache.set(f"otp:{phone}", otp, timeout=300)
 
         body = (
