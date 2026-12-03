@@ -98,7 +98,7 @@ class PatientContactPhoneView(APIView):
             }
         )
 
-TEST_OTP_PHONE = "9212345678"
+TEST_OTP_PHONE = "923355562123"
 TEST_OTP_CODE = "123456"
 
 class RequestOtpView(APIView):
