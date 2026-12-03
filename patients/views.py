@@ -50,8 +50,10 @@ from .services.symptom_triage import doctors_for_specialities, triage_symptoms
 
 logger = logging.getLogger(__name__)
 
-TEST_OTP_PHONES = "923355562123"
-TEST_OTP_CODE = "123456"
+TEST_OTP_PHONES = {
+    "9212345678": "123456",
+    "923355562123": "123456",
+}
 
 
 def _patient_for_user(user) -> PatientProfile | None:
@@ -140,28 +142,29 @@ class RequestOtpView(APIView):
         ser.is_valid(raise_exception=True)
         phone = ser.validated_data["phone"]
 
-        if phone in TEST_OTP_PHONES:
-            otp = TEST_OTP_PHONES[phone]
+        test_otp = TEST_OTP_PHONES.get(phone) if isinstance(TEST_OTP_PHONES, dict) else None
+        if test_otp is not None:
+            otp = test_otp
         else:
             otp = generate_otp()
 
         cache.set(f"otp:{phone}", otp, timeout=300)
 
-        if phone not in TEST_OTP_PHONES:
+        if test_otp is None:
             body = (
-                f"Your PatientCare login OTP is: {otp}\n"
-                "It expires in 5 minutes."
-            )
+            f"Your PatientCare login OTP is: {otp}\n"
+            "It expires in 5 minutes."
+        )
         try:
             MetaWhatsAppClient().send_text(phone, body)
-        except Exception: 
+        except Exception:
             logger.exception("Failed sending OTP WhatsApp to %s", phone)
 
         patient = PatientProfile.objects.filter(phone=phone).first()
         payload = {
-            "detail": "OTP sent.",
-            "phone": phone,
-            "needs_name": patient is None or not (patient.name or "").strip(),
+        "detail": "OTP sent.",
+        "phone": phone,
+        "needs_name": patient is None or not (patient.name or "").strip(),
         }
         if settings.DEBUG:
             payload["otp"] = otp
