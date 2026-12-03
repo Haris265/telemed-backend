@@ -86,7 +86,7 @@ def cancel_min_lead_minutes() -> int:
 
 
 def llm_provider() -> str:
-    return _str("CHATBOT_LLM_PROVIDER", "openrouter")
+    return _str("CHATBOT_LLM_PROVIDER", "nebius")
 
 
 def llm_api_key() -> str:
@@ -94,11 +94,11 @@ def llm_api_key() -> str:
 
 
 def llm_model() -> str:
-    return _str("CHATBOT_LLM_MODEL", "deepseek/deepseek-v4.1-flash")
+    return _str("CHATBOT_LLM_MODEL", "Qwen/Qwen3.8-27B")
 
 
 def llm_base_url() -> str:
-    return _str("CHATBOT_LLM_BASE_URL", "https://openrouter.ai/api/v1")
+    return _str("CHATBOT_LLM_BASE_URL", "https://api.studio.nebius.ai/v1")
 
 
 def llm_temperature() -> float:

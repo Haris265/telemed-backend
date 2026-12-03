@@ -12,7 +12,7 @@ from . import settings_access as sa
 def get_chat_model() -> BaseChatModel:
     """Return the configured chat model. This is the only provider-aware code."""
     provider = sa.llm_provider()
-    if provider in ("openrouter", "openai", "openai_compatible"):
+    if provider in ("openrouter", "openai", "openai_compatible", "nebius"):
         kwargs: dict = {
             "model": sa.llm_model(),
             "api_key": sa.llm_api_key() or "missing-key",
@@ -27,5 +27,7 @@ def get_chat_model() -> BaseChatModel:
                 "HTTP-Referer": "https://telemed.local",
                 "X-Title": "Telemed Clinic Assistant",
             }
+        if provider == "nebius" and not kwargs.get("base_url"):
+            kwargs["base_url"] = "https://api.studio.nebius.ai/v1"
         return ChatOpenAI(**kwargs)
     raise ImproperlyConfigured(f"Unsupported CHATBOT_LLM_PROVIDER={provider!r}")

@@ -1,5 +1,7 @@
 import logging
+import random
 import re
+import string
 from datetime import date, time
 from decimal import Decimal
 
@@ -95,8 +97,7 @@ def _message_audio_id(msg: dict) -> str:
 
 
 def _generate_otp() -> str:
-    # Temporary fixed OTP for all accounts (testing / staging).
-    return "123456"
+    return "".join(random.choices(string.digits, k=6))
 
 
 def _norm_name(value: str) -> str:
@@ -1340,9 +1341,9 @@ def handle_inbound_message(msg: dict, client, doctor: DoctorProfile | None = Non
         session.save(update_fields=["state", "context", "updated_at"])
         client.send_text(
             phone,
-            f"Your PatientCare login OTP is: {otp}\n"
-            "It expires in 5 minutes.\n"
-            "Reply with the OTP to verify.",
+            f"Your PatientCare verification code is {otp}.\n"
+            "This code expires in 5 minutes. Do not share it with anyone.\n"
+            "Reply with the code to verify.",
         )
         return
 

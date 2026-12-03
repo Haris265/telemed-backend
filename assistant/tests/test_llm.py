@@ -15,6 +15,16 @@ class LlmFactoryTests(SimpleTestCase):
         model = get_chat_model()
         self.assertEqual(model.model_name, "deepseek/deepseek-v4.1-flash")
 
+    @override_settings(
+        CHATBOT_LLM_PROVIDER="nebius",
+        CHATBOT_LLM_API_KEY="k",
+        CHATBOT_LLM_MODEL="deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        CHATBOT_LLM_BASE_URL="https://api.studio.nebius.ai/v1",
+    )
+    def test_nebius_provider(self):
+        model = get_chat_model()
+        self.assertEqual(model.model_name, "deepseek-ai/DeepSeek-V4.1-Flash-1017")
+
     @override_settings(CHATBOT_LLM_PROVIDER="nope")
     def test_unknown_provider(self):
         with self.assertRaises(ImproperlyConfigured):

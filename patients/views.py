@@ -1,4 +1,5 @@
 import logging
+import uuid
 from datetime import time
 
 from django.conf import settings
