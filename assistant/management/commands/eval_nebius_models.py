@@ -132,12 +132,20 @@ def _wrap_tool_loop(recorder: list[str]):
     def _wrapped(model, tools, messages, *, deadline: float):
         start = len(messages)
         result = _ORIGINAL_TOOL_LOOP(model, tools, messages, deadline=deadline)
+        if isinstance(result, tuple):
+            ai, tool_results = result
+        else:
+            ai, tool_results = result, []
         for msg in messages[start:]:
             if isinstance(msg, ToolMessage):
                 name = getattr(msg, "name", "") or ""
                 if name:
                     recorder.append(str(name))
-        return result
+        for row in tool_results:
+            name = str(row.get("name") or "")
+            if name and name not in recorder:
+                recorder.append(name)
+        return ai, tool_results
 
     return _wrapped
 

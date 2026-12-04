@@ -94,7 +94,7 @@ def llm_api_key() -> str:
 
 
 def llm_model() -> str:
-    return _str("CHATBOT_LLM_MODEL", "Qwen/Qwen3.8-27B")
+    return _str("CHATBOT_LLM_MODEL", "MiniMaxAI/MiniMax-M3.1-Flash")
 
 
 def llm_base_url() -> str:

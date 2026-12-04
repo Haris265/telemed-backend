@@ -14,6 +14,7 @@ from . import quota
 from . import settings_access as sa
 from .context import TurnResult
 from .eligibility import resolve_eligible_clinic
+from .booking_honesty import apply_booking_honesty
 from .engine import (
     CLINIC_LIMIT_NOTICE,
     FALLBACK_REPLY,
@@ -23,6 +24,7 @@ from .engine import (
     ClinicNotFound,
     _is_llm_auth_error,
     _run_tool_loop,
+    _tool_map,
     resolve_context,
 )
 from .guards import (
@@ -175,7 +177,9 @@ def _run_unbound(
     deadline = started + sa.turn_time_budget_seconds()
     try:
         model = get_chat_model()
-        ai = _run_tool_loop(model, tools, messages, deadline=deadline)
+        ai, _tool_results = _run_tool_loop(
+            model, tools, messages, deadline=deadline
+        )
         reply = post_process_reply(getattr(ai, "content", None) or FALLBACK_REPLY)
         if not reply:
             reply = FALLBACK_REPLY
@@ -318,7 +322,10 @@ def _run_bound(
     if ctx.patient_name and not clinic_session.get("patient_name"):
         clinic_session["patient_name"] = ctx.patient_name
 
+    # Parent transcript and clinic booking session must both advance turns so
+    # prepare_booking → confirm_booking two-phase gating works (prepared_at_turn).
     turn_no = bump_turn(parent)
+    bump_turn(clinic_session)
     tools = build_parent_bound_tools(ctx, clinic_session, parent)
     system = build_system_prompt(
         ctx,
@@ -337,10 +344,21 @@ def _run_bound(
     deadline = started + sa.turn_time_budget_seconds()
     try:
         model = get_chat_model()
-        ai = _run_tool_loop(model, tools, messages, deadline=deadline)
+        ai, tool_results = _run_tool_loop(
+            model, tools, messages, deadline=deadline
+        )
         reply = post_process_reply(getattr(ai, "content", None) or FALLBACK_REPLY)
         if not reply:
             reply = FALLBACK_REPLY
+        reply = apply_booking_honesty(
+            reply=reply,
+            user_text=text,
+            session=clinic_session,
+            tools_by_name=_tool_map(tools),
+            tool_results=tool_results,
+        )
+        if clinic_session.get("patient_name") and not parent.get("patient_name"):
+            parent["patient_name"] = clinic_session["patient_name"]
         quota.count_patient_reply(ctx.clinic_id, ctx.phone)
         append_message(parent, "user", text)
         append_message(parent, "assistant", reply)

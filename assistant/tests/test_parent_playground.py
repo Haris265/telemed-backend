@@ -236,3 +236,95 @@ class ParentPlaygroundAPITests(TestCase):
             self.assertTrue(res.data["ok"])
             again = load_parent_session("923001234567")
             self.assertIsNone(again.get("selected_clinic_id"))
+
+
+class ParentBoundBookingTests(TestCase):
+    """Seeded clinic + doctor: parent select → numbered slots → 2nd slot book."""
+
+    def setUp(self):
+        self.clinic = f.make_clinic(name="Parent Book Clinic")
+        self.spec = f.make_speciality("Dentist")
+        self.doctor = f.make_doctor(
+            username="parent_book_doc",
+            first_name="Hammad",
+            last_name="Yousuf",
+            clinic=self.clinic,
+            specialities=[self.spec],
+        )
+        f.seed_week_availability(self.doctor, self.clinic)
+        self.config = f.enable_assistant(self.clinic, plan_code="C")
+        self.phone = "923008881122"
+
+    def test_parent_flow_books_second_numbered_slot(self):
+        from datetime import date
+
+        from appointments.services import pakistan_today
+        from assistant.context import ClinicContext
+        from assistant.services import slots as slot_svc
+        from assistant.tools import build_parent_bound_tools, build_parent_unbound_tools
+
+        parent = {
+            "phone": self.phone,
+            "refs": [],
+            "selected_clinic_id": None,
+            "patient_name": "",
+        }
+        unbound = {t.name: t for t in build_parent_unbound_tools(parent)}
+        listed = json.loads(unbound["list_clinics"].invoke({}))
+        self.assertTrue(listed["ok"])
+        clinics = listed["data"]["clinics"]
+        self.assertTrue(clinics)
+        self.assertEqual(clinics[0]["n"], 1)
+
+        selected = json.loads(
+            unbound["select_clinic"].invoke({"clinic_ref": str(clinics[0]["n"])})
+        )
+        self.assertTrue(selected["ok"], selected)
+        self.assertEqual(parent["selected_clinic_id"], self.clinic.id)
+
+        clinic_session = {
+            "turn_no": 1,
+            "patient_name": "",
+            "pending": None,
+            "refs": [],
+            "messages": [],
+            "summary": "",
+        }
+        ctx = ClinicContext(
+            clinic=self.clinic,
+            config=self.config,
+            plan=self.config.plan,
+            phone=self.phone,
+        )
+        tools = {t.name: t for t in build_parent_bound_tools(ctx, clinic_session, parent)}
+
+        dates = slot_svc.next_available_dates(self.doctor, self.clinic, limit=5)
+        today = pakistan_today()
+        chosen = next(d for d in dates if date.fromisoformat(d["date"]) > today)
+        avail = json.loads(
+            tools["get_doctor_availability"].invoke(
+                {"doctor_id": self.doctor.id, "date": chosen["date"]}
+            )
+        )
+        self.assertTrue(avail["ok"], avail)
+        times = avail["data"]["times"]
+        self.assertGreaterEqual(len(times), 2)
+        second = clinic_session["last_offered_slots"]["times"][1]
+        self.assertEqual(second, times[1]["time"])
+
+        prep = json.loads(
+            tools["prepare_booking"].invoke(
+                {
+                    "doctor_id": self.doctor.id,
+                    "token_date": chosen["date"],
+                    "slot_time": second,
+                }
+            )
+        )
+        self.assertTrue(prep["ok"], prep)
+        clinic_session["turn_no"] = 2
+        json.loads(tools["set_patient_name"].invoke({"name": "Parent Test Patient"}))
+        confirm = json.loads(tools["confirm_booking"].invoke({}))
+        self.assertTrue(confirm["ok"], confirm)
+        self.assertIn("token_code", confirm["data"])
+        self.assertEqual(confirm["data"]["clinic"], self.clinic.name)

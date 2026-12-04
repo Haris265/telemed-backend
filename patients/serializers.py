@@ -22,6 +22,38 @@ def normalize_phone(phone: str) -> str:
     return "".join(ch for ch in phone if ch.isdigit())
 
 
+def otp_cache_keys(phone_value: str) -> list[str]:
+    """All cache keys that may hold an OTP for this phone (03… / 92… variants)."""
+    from assistant.phone import canonical_phone, phone_variants
+
+    keys: set[str] = {f"otp:{phone_value}"}
+    try:
+        canon = canonical_phone(phone_value)
+        keys.add(f"otp:{canon}")
+        keys.update(f"otp:{v}" for v in phone_variants(canon))
+    except Exception:
+        pass
+    return sorted(keys)
+
+
+def cache_otp(phone_value: str, otp: str, *, timeout: int = 300) -> None:
+    for key in otp_cache_keys(phone_value):
+        cache.set(key, otp, timeout=timeout)
+
+
+def get_cached_otp(phone_value: str):
+    for key in otp_cache_keys(phone_value):
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+    return None
+
+
+def clear_cached_otp(phone_value: str) -> None:
+    for key in otp_cache_keys(phone_value):
+        cache.delete(key)
+
+
 def clean_name(value: str) -> str:
     name = re.sub(r"\s+", " ", (value or "").strip())
     if len(name) < 2 or name.isdigit():
@@ -109,7 +141,7 @@ class VerifyOtpSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         phone = attrs["phone"]
-        cached = cache.get(f"otp:{phone}")
+        cached = get_cached_otp(phone)
         if not cached or str(cached) != attrs["otp"]:
             raise serializers.ValidationError({"otp": "Invalid or expired OTP."})
         return attrs
@@ -159,7 +191,7 @@ class VerifyOtpSerializer(serializers.Serializer):
                 user.role = User.Role.PATIENT
                 user.save(update_fields=["role"])
 
-        cache.delete(f"otp:{phone}")
+        clear_cached_otp(phone)
         tokens = issue_tokens_for_user(user)
         return {
             **tokens,
