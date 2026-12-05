@@ -239,7 +239,8 @@ GEMINI_FAQ_MODEL = (
 CHATBOT_LLM_PROVIDER = os.getenv("CHATBOT_LLM_PROVIDER", "nebius").strip() or "nebius"
 CHATBOT_LLM_API_KEY = os.getenv("CHATBOT_LLM_API_KEY", "").strip()
 CHATBOT_LLM_MODEL = (
-    os.getenv("CHATBOT_LLM_MODEL", "Qwen/Qwen3.8-27B").strip() or "Qwen/Qwen3.8-27B"
+    os.getenv("CHATBOT_LLM_MODEL", "MiniMaxAI/MiniMax-M3.1-Flash").strip()
+    or "MiniMaxAI/MiniMax-M3.1-Flash"
 )
 _default_llm_base = (
     "https://api.studio.nebius.ai/v1"
@@ -350,9 +351,12 @@ VENDOR_CLINIC_BOT_SECRET_OLD = os.getenv("VENDOR_CLINIC_BOT_SECRET_OLD", "").str
 VENDOR_GATEWAY_BASE_URL = os.getenv("VENDOR_GATEWAY_BASE_URL", "").strip()
 VENDOR_PARENT_API_KEY = os.getenv("VENDOR_PARENT_API_KEY", "").strip()
 VENDOR_CLINIC_API_KEY = os.getenv("VENDOR_CLINIC_API_KEY", "").strip()
-# Patient login OTP outbound channel: clinic | parent
-_otp_channel = os.getenv("OTP_VENDOR_CHANNEL", "clinic").strip().lower() or "clinic"
-OTP_VENDOR_CHANNEL = _otp_channel if _otp_channel in ("clinic", "parent") else "clinic"
+# Patient login OTP outbound channel: clinic | parent (default parent)
+_otp_channel = os.getenv("OTP_VENDOR_CHANNEL", "parent").strip().lower() or "parent"
+OTP_VENDOR_CHANNEL = _otp_channel if _otp_channel in ("clinic", "parent") else "parent"
+# Comma-separated phones that always receive a fixed OTP (any common PK format).
+OTP_TEST_PHONES = os.getenv("OTP_TEST_PHONES", "923355562123").strip()
+OTP_TEST_CODE = os.getenv("OTP_TEST_CODE", "123456").strip() or "123456"
 # Stored for a later phase (status webhook not implemented yet)
 VENDOR_PARENT_WEBHOOK_SECRET = os.getenv("VENDOR_PARENT_WEBHOOK_SECRET", "").strip()
 VENDOR_CLINIC_WEBHOOK_SECRET = os.getenv("VENDOR_CLINIC_WEBHOOK_SECRET", "").strip()

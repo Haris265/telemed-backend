@@ -25,6 +25,7 @@ from appointments.services import (
     upcoming_available_dates,
 )
 from assistant import phone
+from assistant.vendor.outbound import VendorOutboundError, send_vendor_message
 from catalog.booking_eligibility import not_on_vacation_q
 from catalog.models import Clinic, DoctorAvailability, DoctorClinic, DoctorProfile, Speciality
 from catalog.serializers import (
@@ -44,16 +45,39 @@ from .serializers import (
     SymptomCheckRequestSerializer,
     SymptomCheckResultSerializer,
     VerifyOtpSerializer,
+    cache_otp,
     generate_otp,
 )
 from .services.symptom_triage import doctors_for_specialities, triage_symptoms
 
 logger = logging.getLogger(__name__)
 
-TEST_OTP_PHONES = {
-    "9212345678": "123456",
-    "923355562123": "123456",
-}
+
+def _otp_test_phone_set() -> set[str]:
+    raw = getattr(settings, "OTP_TEST_PHONES", "") or ""
+    out: set[str] = set()
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        canon = phone.canonical_phone(part)
+        out.update(phone.phone_variants(canon))
+        out.add(part)
+    return out
+
+
+def _is_otp_test_phone(phone_value: str) -> bool:
+    if not phone_value:
+        return False
+    tests = _otp_test_phone_set()
+    if phone_value in tests:
+        return True
+    return phone.canonical_phone(phone_value) in tests
+
+
+def _otp_test_code() -> str:
+    code = (getattr(settings, "OTP_TEST_CODE", "") or "123456").strip()
+    return code if code.isdigit() and len(code) == 6 else "123456"
 
 
 def _patient_for_user(user) -> PatientProfile | None:
@@ -111,63 +135,51 @@ class RequestOtpView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
-    # def post(self, request):
-    #     ser = RequestOtpSerializer(data=request.data)
-    #     ser.is_valid(raise_exception=True)
-    #     phone = ser.validated_data["phone"]
-    #     otp = generate_otp()
-    #     cache.set(f"otp:{phone}", otp, timeout=300)
-
-    #     body = (
-    #         f"Your PatientCare login OTP is: {otp}\n"
-    #         "It expires in 5 minutes."
-    #     )
-    #     try:
-    #         MetaWhatsAppClient().send_text(phone, body)
-    #     except Exception:
-    #         logger.exception("Failed sending OTP WhatsApp to %s", phone)
-
-    #     patient = PatientProfile.objects.filter(phone=phone).first()
-    #     payload = {
-    #         "detail": "OTP sent.",
-    #         "phone": phone,
-    #         "needs_name": patient is None or not (patient.name or "").strip(),
-    #     }
-    #     if settings.DEBUG:
-    #         payload["otp"] = otp
-    #     return Response(payload)
-
     def post(self, request):
         ser = RequestOtpSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)   
-        phone = ser.validated_data["phone"]
-
-        test_otp = TEST_OTP_PHONES.get(phone) if isinstance(TEST_OTP_PHONES, dict) else None
-        if test_otp is not None:
-            otp = test_otp
+        ser.is_valid(raise_exception=True)
+        phone_value = ser.validated_data["phone"]
+        if _is_otp_test_phone(phone_value):
+            otp = _otp_test_code()
         else:
             otp = generate_otp()
 
-        cache.set(f"otp:{phone}", otp, timeout=300)
-
-        if test_otp is None:
-            body = (
-                f"Your PatientCare login OTP is: {otp}\n"
-                "It expires in 5 minutes."
-            )
+        channel = getattr(settings, "OTP_VENDOR_CHANNEL", "parent") or "parent"
+        body = (
+            f"Your PatientCare verification code is {otp}.\n"
+            "This code expires in 5 minutes. Do not share it with anyone."
+        )
         try:
-            MetaWhatsAppClient().send_text(phone, body)
-        except Exception:
-            logger.exception("Failed sending OTP WhatsApp to %s", phone)
+            send_vendor_message(
+                channel=channel,
+                number=phone_value,
+                message=body,
+                type="otp",
+                ttl_seconds=300,
+                idempotency_key=f"otp-{phone_value}-{uuid.uuid4().hex[:12]}",
+            )
+        except VendorOutboundError as exc:
+            logger.exception(
+                "Failed sending OTP via vendor channel=%s phone=%s: %s",
+                channel,
+                phone_value,
+                exc,
+            )
+            return Response(
+                {"detail": "Unable to send verification code. Please try again."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
 
-        patient = PatientProfile.objects.filter(phone=phone).first()
+        cache_otp(phone_value, otp, timeout=300)
+
+        patient = PatientProfile.objects.filter(phone=phone_value).first()
         payload = {
             "detail": "OTP sent.",
-            "phone": phone,
+            "phone": phone_value,
             "needs_name": patient is None or not (patient.name or "").strip(),
         }
         if settings.DEBUG:
-            payload["otp"] = otp 
+            payload["otp"] = otp
         return Response(payload)
 
 

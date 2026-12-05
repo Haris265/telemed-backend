@@ -8,8 +8,10 @@ from assistant.context import ClinicContext
 from assistant.prompts import (
     _ROMAN_URDU_TOKENS,
     _policy,
+    _parent_unbound_policy,
     build_system_prompt,
     detect_reply_language,
+    post_process_reply,
 )
 from assistant.tests.factories import enable_assistant, make_clinic
 
@@ -50,6 +52,23 @@ class PolicyTextTests(SimpleTestCase):
         self.assertIn("Exact times only", text)
         self.assertIn("No invented booking state", text)
         self.assertIn("one consultation fee", text)
+        self.assertIn("Numbered choices", text)
+        self.assertIn("Plain text only", text)
+
+    def test_parent_policy_has_numbered_and_plain_text(self):
+        text = _parent_unbound_policy()
+        self.assertIn("Numbered choices", text)
+        self.assertIn("Plain text only", text)
+
+
+class PostProcessReplyTests(SimpleTestCase):
+    def test_strips_markdown_bold(self):
+        self.assertEqual(post_process_reply("*Debug Clinic X* – Karachi"), "Debug Clinic X – Karachi")
+        self.assertEqual(post_process_reply("**Sat 05 Dec**"), "Sat 05 Dec")
+
+    def test_keeps_numbered_list(self):
+        raw = "Available:\n1. 7:00 PM\n2. 7:30 PM"
+        self.assertEqual(post_process_reply(raw), raw)
 
     def test_policy_has_roman_urdu_and_date_phrasing_rules(self):
         text = _policy("Test Clinic", "0211111111")

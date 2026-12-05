@@ -33,21 +33,51 @@ def build_availability_tools(ctx: ClinicContext, session: dict):
                 token_date = __import__("datetime").date.fromisoformat(date)
             except ValueError:
                 return err("invalid_argument", "date must be YYYY-MM-DD.")
-            times = slot_svc.open_times_for_date(doctor, ctx.clinic, token_date)
+            times = slot_svc.open_times_for_date(doctor, ctx.clinic, token_date)[:24]
+            numbered = [
+                {"n": i, "time": t["time"], "label": t["label"]}
+                for i, t in enumerate(times, start=1)
+            ]
+            session["last_offered_slots"] = {
+                "doctor_id": doctor.id,
+                "date": token_date.isoformat(),
+                "times": [t["time"] for t in times],
+                "labels": [t["label"] for t in times],
+            }
+            session["last_offered_dates"] = None
             return ok(
                 {
                     "doctor_id": doctor.id,
                     "doctor_name": f"Dr. {doctor.full_name}",
                     "date": token_date.isoformat(),
-                    "times": times[:24],
+                    "times": numbered,
+                    "list_hint": "Show as 1. 2. 3. with label; patient may reply with only the number.",
                 }
             )
         dates = slot_svc.next_available_dates(doctor, ctx.clinic, limit=5)
+        numbered_dates = [
+            {
+                "n": i,
+                "date": d["date"],
+                "date_label": d["date_label"],
+                "open_slot_count": d.get("open_slot_count"),
+                "timing": d.get("timing") or "",
+            }
+            for i, d in enumerate(dates, start=1)
+        ]
+        session["last_offered_dates"] = {
+            "doctor_id": doctor.id,
+            "items": [
+                {"date": d["date"], "date_label": d["date_label"]} for d in dates
+            ],
+        }
+        session["last_offered_slots"] = None
         return ok(
             {
                 "doctor_id": doctor.id,
                 "doctor_name": f"Dr. {doctor.full_name}",
-                "dates": dates,
+                "dates": numbered_dates,
+                "list_hint": "Show as 1. 2. 3. with date_label; patient may reply with only the number.",
             }
         )
 
@@ -55,6 +85,7 @@ def build_availability_tools(ctx: ClinicContext, session: dict):
         wrap_tool(
             "get_doctor_availability",
             "Return open dates or exact bookable times for one doctor at this clinic. "
+            "Results include n indexes for numbered lists. "
             "The times in the result are the only appointment times you may offer. "
             "Do not present a clinic opening window as the appointment time.",
             AvailabilityArgs,

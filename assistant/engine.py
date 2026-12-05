@@ -22,6 +22,7 @@ from .guards import (
 from .llm import get_chat_model
 from .models import ClinicAssistantConfig
 from .phone import canonical_phone, mask_phone
+from .booking_honesty import apply_booking_honesty, record_tool_result
 from .prompts import build_system_prompt, post_process_reply
 from . import quota
 from .redis_client import AssistantRedisUnavailable
@@ -107,9 +108,12 @@ def _tool_map(tools) -> dict[str, Any]:
     return {t.name: t for t in tools}
 
 
-def _run_tool_loop(model, tools, messages: list, *, deadline: float) -> AIMessage:
+def _run_tool_loop(
+    model, tools, messages: list, *, deadline: float
+) -> tuple[AIMessage, list[dict[str, Any]]]:
     bound = model.bind_tools(tools, parallel_tool_calls=False)
     tool_by_name = _tool_map(tools)
+    tool_results: list[dict[str, Any]] = []
     last: AIMessage | None = None
     for _round in range(sa.max_tool_rounds()):
         if time.monotonic() > deadline:
@@ -119,7 +123,7 @@ def _run_tool_loop(model, tools, messages: list, *, deadline: float) -> AIMessag
         messages.append(response)
         tool_calls = getattr(response, "tool_calls", None) or []
         if not tool_calls:
-            return response
+            return response, tool_results
         for call in tool_calls:
             name = call.get("name") if isinstance(call, dict) else getattr(call, "name", "")
             args = call.get("args") if isinstance(call, dict) else getattr(call, "args", {})
@@ -138,6 +142,7 @@ def _run_tool_loop(model, tools, messages: list, *, deadline: float) -> AIMessag
                         '{"ok":false,"error":{"code":"internal_error",'
                         '"message":"Tool failed"}}'
                     )
+            record_tool_result(tool_results, str(name or ""), str(content))
             messages.append(
                 ToolMessage(content=str(content), tool_call_id=call_id, name=name)
             )
@@ -148,12 +153,12 @@ def _run_tool_loop(model, tools, messages: list, *, deadline: float) -> AIMessag
             content=(
                 "Please answer the patient now using what you already have. "
                 "Reply in the patient's language (Roman Urdu or English). "
-                "Do not call tools."
+                "Do not call tools. Do not invent booking confirmations or token codes."
             )
         )
     )
     response = final_model.invoke(messages)
-    return response
+    return response, tool_results
 
 
 def run_turn(inbound: InboundMessage) -> TurnResult:
@@ -235,12 +240,21 @@ def run_turn(inbound: InboundMessage) -> TurnResult:
             deadline = started + sa.turn_time_budget_seconds()
             try:
                 model = get_chat_model()
-                ai = _run_tool_loop(model, tools, messages, deadline=deadline)
+                ai, tool_results = _run_tool_loop(
+                    model, tools, messages, deadline=deadline
+                )
                 reply = post_process_reply(
                     getattr(ai, "content", None) or FALLBACK_REPLY
                 )
                 if not reply:
                     reply = FALLBACK_REPLY
+                reply = apply_booking_honesty(
+                    reply=reply,
+                    user_text=text,
+                    session=session,
+                    tools_by_name=_tool_map(tools),
+                    tool_results=tool_results,
+                )
                 quota.count_patient_reply(ctx.clinic_id, ctx.phone)
                 append_message(session, "user", text)
                 append_message(session, "assistant", reply)

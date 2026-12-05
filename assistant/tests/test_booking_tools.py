@@ -224,3 +224,40 @@ class BookingToolTests(TestCase):
         self.assertEqual(summary["payment"], PAYMENT_CASH)
         self.assertEqual(summary["fee_label"], FEE_LABEL)
         self.assertEqual(summary["clinic"], self.clinic.name)
+
+    def test_availability_numbers_slots_and_second_index_books(self):
+        """Tool returns 1..n times; preparing index 2 matches last_offered_slots[1]."""
+        chosen, times = self._future_open()
+        tools = self._tools()
+        avail = json.loads(
+            tools["get_doctor_availability"].invoke(
+                {"doctor_id": self.doctor.id, "date": chosen["date"]}
+            )
+        )
+        self.assertTrue(avail["ok"], avail)
+        numbered = avail["data"]["times"]
+        self.assertGreaterEqual(len(numbered), 2)
+        self.assertEqual(numbered[0]["n"], 1)
+        self.assertEqual(numbered[1]["n"], 2)
+        offered = self.session.get("last_offered_slots")
+        self.assertIsNotNone(offered)
+        self.assertEqual(offered["date"], chosen["date"])
+        self.assertEqual(offered["times"][1], numbered[1]["time"])
+
+        # Simulate patient saying "2" / second slot → prepare that exact time.
+        second = offered["times"][1]
+        prep = json.loads(
+            tools["prepare_booking"].invoke(
+                {
+                    "doctor_id": self.doctor.id,
+                    "token_date": chosen["date"],
+                    "slot_time": second,
+                }
+            )
+        )
+        self.assertTrue(prep["ok"], prep)
+        self.session["turn_no"] = 2
+        json.loads(tools["set_patient_name"].invoke({"name": "Ordinal Patient"}))
+        confirm = json.loads(tools["confirm_booking"].invoke({}))
+        self.assertTrue(confirm["ok"], confirm)
+        self.assertIn("token_code", confirm["data"])
