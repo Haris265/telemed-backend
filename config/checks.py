@@ -1,6 +1,6 @@
 """Production configuration system checks (run with `manage.py check --deploy`)."""
 
-from django.core.checks import Error, Tags, register
+from django.core.checks import Error, Tags, Warning, register
 
 
 @register(Tags.security, deploy=True)
@@ -30,3 +30,30 @@ def check_production_secrets(app_configs, **kwargs):
             )
         )
     return errors
+
+
+@register(Tags.security, deploy=True)
+def check_email_configuration(app_configs, **kwargs):
+    from django.conf import settings
+
+    if settings.DEBUG:
+        return []
+
+    warnings = []
+    if not (getattr(settings, "EMAIL_HOST", "") or "").strip():
+        warnings.append(
+            Warning(
+                "EMAIL_HOST is empty with DEBUG=False; contact-form emails "
+                "will not be delivered.",
+                id="config.W001",
+            )
+        )
+    if not getattr(settings, "CONTACT_NOTIFY_EMAILS", []):
+        warnings.append(
+            Warning(
+                "CONTACT_NOTIFY_EMAILS is empty; new leads will not notify "
+                "the sales team.",
+                id="config.W002",
+            )
+        )
+    return warnings

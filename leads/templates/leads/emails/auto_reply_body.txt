@@ -1,0 +1,15 @@
+Hi {{ lead.full_name }},
+
+Thanks for reaching out{% if lead.clinic_name %} about {{ lead.clinic_name }}{% endif %}! We have received your details and our team will contact you within one business day.
+
+Here is a copy of what you sent us:
+
+  Phone: {{ lead.phone }}
+  Email: {{ lead.email }}
+{% if lead.doctor_count %}  Number of doctors: {{ lead.doctor_count }}
+{% endif %}{% if lead.message %}  Message: {{ lead.message }}
+{% endif %}
+If anything is urgent, simply reply to this email and we will help you out.
+
+Warm regards,
+The PatientCare Team

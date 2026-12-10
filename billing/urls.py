@@ -1,5 +1,7 @@
 from django.urls import path
 
+from leads.urls import superadmin_lead_urlpatterns
+
 from . import views
 
 superadmin_urlpatterns = [
@@ -65,6 +67,7 @@ superadmin_urlpatterns = [
         views.LedgerAdjustmentView.as_view(),
         name="superadmin-ledger-adjustment",
     ),
+    *superadmin_lead_urlpatterns,
 ]
 
 clinic_urlpatterns = [

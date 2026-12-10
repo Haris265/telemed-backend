@@ -1,0 +1,15 @@
+New contact-form submission
+
+Name: {{ lead.full_name }}
+Email: {{ lead.email }}
+Phone: {{ lead.phone }}
+Clinic / Organization: {{ lead.clinic_name|default:"—" }}
+Number of doctors: {{ lead.doctor_count|default:"—" }}
+Source: {{ lead.source }}
+Reference: {{ lead.uuid }}
+Received: {{ lead.created_at }}
+
+Message:
+{{ lead.message|default:"—" }}
+
+Reply directly to this email to reach the lead.

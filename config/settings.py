@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "appointments",
     "whatsapp",
     "marketing",
+    "leads",
     "assistant",
     "billing",
     "clinic_bot",
@@ -170,6 +171,9 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_PAGINATION_CLASS": "config.pagination.StandardPagination",
     "PAGE_SIZE": 10,
+    "DEFAULT_THROTTLE_RATES": {
+        "contact": os.getenv("CONTACT_THROTTLE_RATE", "5/hour"),
+    },
 }
 
 SIMPLE_JWT = {
@@ -190,6 +194,28 @@ PATIENT_CONTACT_PHONE = os.getenv("PATIENT_CONTACT_PHONE", "+923555343171").stri
 PATIENT_CONTACT_PHONE_DISPLAY = os.getenv(
     "PATIENT_CONTACT_PHONE_DISPLAY", "+92 355 5343171"
 ).strip()
+
+# Transactional email (contact form auto-reply + sales notification).
+# Empty EMAIL_BACKEND → console when DEBUG, SMTP otherwise.
+EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "").strip() or (
+    "django.core.mail.backends.console.EmailBackend"
+    if DEBUG
+    else "django.core.mail.backends.smtp.EmailBackend"
+)
+EMAIL_HOST = os.getenv("EMAIL_HOST", "").strip()
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "").strip()
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "1").lower() in ("1", "true", "yes")
+EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "0").lower() in ("1", "true", "yes")
+EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "10"))
+DEFAULT_FROM_EMAIL = os.getenv(
+    "DEFAULT_FROM_EMAIL", "PatientCare <no-reply@patientcare.local>"
+).strip()
+# Comma-separated inboxes notified on every contact-form submission.
+CONTACT_NOTIFY_EMAILS = [
+    e.strip() for e in os.getenv("CONTACT_NOTIFY_EMAILS", "").split(",") if e.strip()
+]
 
 # Per-doctor Embedded Signup (Meta WhatsApp Cloud API)
 META_APP_ID = os.getenv("META_APP_ID", "").strip()
