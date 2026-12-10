@@ -5,3 +5,4 @@
 - Prefers the agent to do fixes hands-on itself (e.g. build/repair things directly) rather than only hand back manual step-by-step instructions. Confidence: 0.55
 - Prefers reports/documented findings written in very plain, easy-to-understand language rather than dense or jargon-heavy prose; complains when a report is hard to parse ("samj nahi aa raha kya issue hai"). Confidence: 0.65
 - Wants each reported issue paired with a concrete recommended fix (issue + fix), not just a problem description or vague next steps. Confidence: 0.62
+- Does not want rate limiting/throttling added to public endpoints unless they asked for it — a 429 should be removed outright ("ye to many kyun ara hain nhe ana chaiye"), not tuned or documented. Confidence: 0.6

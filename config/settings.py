@@ -171,9 +171,6 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_PAGINATION_CLASS": "config.pagination.StandardPagination",
     "PAGE_SIZE": 10,
-    "DEFAULT_THROTTLE_RATES": {
-        "contact": os.getenv("CONTACT_THROTTLE_RATE", "5/hour"),
-    },
 }
 
 SIMPLE_JWT = {
