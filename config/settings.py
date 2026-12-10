@@ -42,7 +42,7 @@ INSTALLED_APPS = [
     "marketing",
     "leads",
     "assistant",
-    "billing",
+    "billing",   
     "clinic_bot",
 ]
 
