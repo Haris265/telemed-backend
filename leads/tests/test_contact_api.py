@@ -51,6 +51,20 @@ class ContactLeadCreateTests(TestCase):
         self.assertIn("ayesha@citycare.com", recipients)
         self.assertIn("sales@test.local", recipients)
 
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        CONTACT_NOTIFY_EMAILS=[],
+        EMAIL_HOST_USER="clinic-inbox@test.local",
+    )
+    def test_notification_falls_back_to_sending_mailbox(self):
+        res = self.client.post("/api/public/contact/", VALID_PAYLOAD, format="json")
+
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(len(mail.outbox), 2)
+        recipients = {addr for msg in mail.outbox for addr in msg.to}
+        self.assertIn("ayesha@citycare.com", recipients)
+        self.assertIn("clinic-inbox@test.local", recipients)
+
     def test_invalid_email_is_rejected(self):
         payload = {**VALID_PAYLOAD, "email": "not-an-email"}
         res = self.client.post("/api/public/contact/", payload, format="json")

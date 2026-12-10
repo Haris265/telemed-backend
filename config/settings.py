@@ -209,10 +209,18 @@ EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "1").lower() in ("1", "true", "yes")
 EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "0").lower() in ("1", "true", "yes")
 EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "10"))
-DEFAULT_FROM_EMAIL = os.getenv(
-    "DEFAULT_FROM_EMAIL", "PatientCare <no-reply@patientcare.local>"
-).strip()
+_default_from_email = os.getenv("DEFAULT_FROM_EMAIL", "").strip()
+if not _default_from_email:
+    # Gmail/SMTP rejects a From it is not authorised for, so default to the
+    # authenticated mailbox — replies then land in the business inbox.
+    _default_from_email = (
+        f"PatientCare <{EMAIL_HOST_USER}>"
+        if EMAIL_HOST_USER
+        else "PatientCare <no-reply@patientcare.local>"
+    )
+DEFAULT_FROM_EMAIL = _default_from_email
 # Comma-separated inboxes notified on every contact-form submission.
+# Empty falls back to EMAIL_HOST_USER (see leads.services).
 CONTACT_NOTIFY_EMAILS = [
     e.strip() for e in os.getenv("CONTACT_NOTIFY_EMAILS", "").split(",") if e.strip()
 ]

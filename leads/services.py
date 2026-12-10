@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from email.utils import parseaddr
 
 from django.conf import settings
 from django.core.mail import EmailMessage
@@ -51,8 +52,24 @@ def send_auto_reply(lead: ContactLead) -> bool:
     return sent
 
 
+def notification_recipients() -> list[str]:
+    """Where the sales copy goes: configured inbox(es), else the sending mailbox."""
+    configured = [
+        addr
+        for addr in (getattr(settings, "CONTACT_NOTIFY_EMAILS", []) or [])
+        if addr
+    ]
+    if configured:
+        return configured
+    host_user = (getattr(settings, "EMAIL_HOST_USER", "") or "").strip()
+    if host_user:
+        return [host_user]
+    _, fallback = parseaddr(getattr(settings, "DEFAULT_FROM_EMAIL", "") or "")
+    return [fallback] if fallback else []
+
+
 def send_internal_notification(lead: ContactLead) -> bool:
-    recipients = list(getattr(settings, "CONTACT_NOTIFY_EMAILS", []) or [])
+    recipients = notification_recipients()
     if not recipients:
         logger.warning(
             "CONTACT_NOTIFY_EMAILS is empty; skipping lead notification "
