@@ -9,7 +9,12 @@ from langchain_openai import ChatOpenAI
 from . import settings_access as sa
 
 
-def get_chat_model() -> BaseChatModel:
+def get_chat_model(
+    *,
+    temperature: float | None = None,
+    timeout: float | None = None,
+    max_retries: int | None = None,
+) -> BaseChatModel:
     """Return the configured chat model. This is the only provider-aware code."""
     provider = sa.llm_provider()
     if provider in ("openrouter", "openai", "openai_compatible", "nebius"):
@@ -17,9 +22,11 @@ def get_chat_model() -> BaseChatModel:
             "model": sa.llm_model(),
             "api_key": sa.llm_api_key() or "missing-key",
             "base_url": sa.llm_base_url(),
-            "temperature": sa.llm_temperature(),
-            "timeout": sa.llm_timeout_seconds(),
-            "max_retries": sa.llm_max_retries(),
+            "temperature": sa.llm_temperature() if temperature is None else temperature,
+            "timeout": sa.llm_timeout_seconds() if timeout is None else timeout,
+            "max_retries": (
+                sa.llm_max_retries() if max_retries is None else max_retries
+            ),
         }
         if provider == "openrouter":
             # OpenRouter recommends identifying the client app.

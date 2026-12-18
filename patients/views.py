@@ -49,7 +49,12 @@ from .serializers import (
     cache_otp,
     generate_otp,
 )
-from .services.symptom_triage import doctors_for_specialities, triage_symptoms
+from .services.symptom_llm import analyze_symptoms_with_llm
+from .services.symptom_triage import (
+    DISCLAIMER,
+    doctors_for_specialities,
+    triage_symptoms,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -547,6 +552,94 @@ class SymptomCheckView(APIView):
                 check,
                 context={"recommended_doctors": doctors},
             ).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class SymptomCheckAiView(APIView):
+    """LLM symptom routing: suggests specialities + DB doctors for the patient."""
+
+    permission_classes = [IsAuthenticated, IsPatient]
+
+    def post(self, request):
+        patient = _patient_for_user(request.user)
+        if not patient:
+            return Response({"detail": "Patient profile not found."}, status=404)
+
+        ser = SymptomCheckRequestSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        symptoms = ser.validated_data["symptoms"]
+
+        active = list(Speciality.objects.filter(is_active=True).order_by("name"))
+        result = analyze_symptoms_with_llm(symptoms, active)
+        is_emergency = result["is_emergency"]
+
+        matched_specialities: list[Speciality] = []
+        seen_spec_ids: set[int] = set()
+        all_doctors: list[DoctorProfile] = []
+        seen_doctor_ids: set[int] = set()
+        recommendation_payloads: list[dict] = []
+
+        if not is_emergency:
+            for rec in result["recommendations"]:
+                spec = rec.get("speciality")
+                spec_doctors: list[DoctorProfile] = []
+                if spec is not None:
+                    if spec.id not in seen_spec_ids:
+                        seen_spec_ids.add(spec.id)
+                        matched_specialities.append(spec)
+                    spec_doctors = list(
+                        doctors_for_specialities([spec], limit=20)
+                    )
+                    for doctor in spec_doctors:
+                        if doctor.id in seen_doctor_ids:
+                            continue
+                        seen_doctor_ids.add(doctor.id)
+                        all_doctors.append(doctor)
+                recommendation_payloads.append(
+                    {
+                        "specialty": rec["specialty"],
+                        "speciality": (
+                            SpecialitySerializer(spec).data if spec else None
+                        ),
+                        "reason": rec["reason"],
+                        "citation": rec["citation"],
+                        "doctors": PatientDoctorSerializer(
+                            spec_doctors, many=True
+                        ).data,
+                    }
+                )
+
+        check = SymptomCheck.objects.create(
+            patient=patient,
+            symptoms_text=symptoms,
+            urgency=(
+                SymptomCheck.Urgency.EMERGENCY
+                if is_emergency
+                else SymptomCheck.Urgency.ROUTINE
+            ),
+            summary=result["message"],
+        )
+        if matched_specialities:
+            check.recommended_specialities.set(matched_specialities)
+
+        return Response(
+            {
+                "id": check.id,
+                "engine": result["engine"],
+                "is_emergency": is_emergency,
+                "message": result["message"],
+                "emergency_advice": result["emergency_advice"],
+                "recommendations": recommendation_payloads,
+                "recommended_specialities": SpecialitySerializer(
+                    matched_specialities, many=True
+                ).data,
+                "recommended_doctors": PatientDoctorSerializer(
+                    all_doctors, many=True
+                ).data,
+                "disclaimer": DISCLAIMER,
+                "created_at": check.created_at,
+            },
             status=status.HTTP_201_CREATED,
         )
 

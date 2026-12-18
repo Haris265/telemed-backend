@@ -16,6 +16,7 @@ from .views import (
     PatientSpecialityListView,
     PatientTokenLookupView,
     RequestOtpView,
+    SymptomCheckAiView,
     SymptomCheckView,
     VerifyOtpView,
 )
@@ -71,6 +72,11 @@ urlpatterns = [
         "symptoms/check/",
         SymptomCheckView.as_view(),
         name="patient-symptoms-check",
+    ),
+    path(
+        "symptoms/ai-check/",
+        SymptomCheckAiView.as_view(),
+        name="patient-symptoms-ai-check",
     ),
     path(
         "clinics/nearby/",
