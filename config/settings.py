@@ -193,12 +193,6 @@ PATIENT_CONTACT_PHONE_DISPLAY = os.getenv(
 ).strip()
 
 # Transactional email (contact form auto-reply + sales notification).
-# Empty EMAIL_BACKEND → console when DEBUG, SMTP otherwise.
-EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "").strip() or (
-    "django.core.mail.backends.console.EmailBackend"
-    if DEBUG
-    else "django.core.mail.backends.smtp.EmailBackend"
-)
 EMAIL_HOST = os.getenv("EMAIL_HOST", "").strip()
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "").strip()
@@ -206,6 +200,15 @@ EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "1").lower() in ("1", "true", "yes")
 EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "0").lower() in ("1", "true", "yes")
 EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "10"))
+# Configured SMTP always wins, even with DEBUG=True, so dev sends real mail.
+# Console is only the zero-config fallback.
+EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "").strip()
+if not EMAIL_BACKEND:
+    EMAIL_BACKEND = (
+        "django.core.mail.backends.smtp.EmailBackend"
+        if (EMAIL_HOST or not DEBUG)
+        else "django.core.mail.backends.console.EmailBackend"
+    )
 _default_from_email = os.getenv("DEFAULT_FROM_EMAIL", "").strip()
 if not _default_from_email:
     # Gmail/SMTP rejects a From it is not authorised for, so default to the

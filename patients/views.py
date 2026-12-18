@@ -21,6 +21,7 @@ from appointments.serializers import (
 from appointments.services import (
     book_token,
     lookup_patient_token,
+    pakistan_today,
     queue_info,
     upcoming_available_dates,
 )
@@ -508,6 +509,11 @@ class PatientAppointmentQueueView(APIView):
         )
         if not appt:
             return Response({"detail": "Appointment not found."}, status=404)
+        if appt.token_date != pakistan_today():
+            return Response(
+                {"detail": "Live queue is only available for today's appointment."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         return Response(queue_info(appt))
 
 
@@ -672,7 +678,7 @@ class PatientClinicDetailView(APIView):
 
 
 class PatientTokenLookupView(APIView):
-    """Search today's (or any) appointment by token number/code for live queue status."""
+    """Live queue status for today's appointment by token number/code."""
 
     permission_classes = [IsAuthenticated, IsPatient]
 
@@ -688,22 +694,13 @@ class PatientTokenLookupView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        today_only = (request.query_params.get("today") or "1").lower() not in (
-            "0",
-            "false",
-            "no",
-        )
-        appt = lookup_patient_token(patient, q, today_only=today_only)
-        if not appt and today_only:
-            # Fall back to any upcoming date if nothing today
-            appt = lookup_patient_token(patient, q, today_only=False)
-
+        appt = lookup_patient_token(patient, q, today_only=True)
         if not appt:
             return Response(
                 {
                     "detail": (
-                        "No appointment found for that token. "
-                        "Check the number on your booking."
+                        "No appointment found for today with that token. "
+                        "Live queue is only available for today's appointment."
                     )
                 },
                 status=status.HTTP_404_NOT_FOUND,

@@ -5,7 +5,6 @@ from __future__ import annotations
 from unittest.mock import patch
 
 from django.core import mail
-from django.core.cache import cache
 from django.test import TestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -23,15 +22,12 @@ VALID_PAYLOAD = {
 }
 
 
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class ContactLeadCreateTests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        cache.clear()  # keep the public throttle from leaking across tests
 
-    @override_settings(
-        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
-        CONTACT_NOTIFY_EMAILS=["sales@test.local"],
-    )
+    @override_settings(CONTACT_NOTIFY_EMAILS=["sales@test.local"])
     def test_valid_submission_creates_lead_and_sends_emails(self):
         res = self.client.post("/api/public/contact/", VALID_PAYLOAD, format="json")
 
@@ -52,7 +48,6 @@ class ContactLeadCreateTests(TestCase):
         self.assertIn("sales@test.local", recipients)
 
     @override_settings(
-        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
         CONTACT_NOTIFY_EMAILS=[],
         EMAIL_HOST_USER="clinic-inbox@test.local",
     )
@@ -89,7 +84,6 @@ class ContactLeadCreateTests(TestCase):
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("phone", res.data)
 
-    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_stale_authorization_header_does_not_block_public_post(self):
         res = self.client.post(
             "/api/public/contact/",
@@ -108,7 +102,6 @@ class ContactLeadCreateTests(TestCase):
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
         self.assertEqual(ContactLead.objects.count(), 0)
 
-    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_email_failure_still_captures_lead(self):
         with patch(
             "leads.services.EmailMessage.send",
