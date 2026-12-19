@@ -263,6 +263,94 @@ def open_slot_options(
     return slots
 
 
+def booking_day_start(
+    doctor: DoctorProfile,
+    token_date: date,
+    *,
+    clinic: Clinic | int | None = None,
+    now: datetime | None = None,
+) -> time | None:
+    """Earliest session start for this doctor/date/clinic; None if unavailable or full."""
+    today = pakistan_today()
+    if token_date < today:
+        return None
+    days_ahead = max((token_date - today).days, 0)
+    options = upcoming_available_dates(
+        doctor,
+        clinic=clinic,
+        days_ahead=days_ahead,
+        limit=days_ahead + 1,
+    )
+    key = token_date.isoformat()
+    option = next((o for o in options if o["date"] == key), None)
+    if option is None:
+        return None
+    if not open_slot_options(doctor, option, now=now):
+        return None
+    parts = [int(x) for x in str(option["start"]).split(":")[:3]]
+    while len(parts) < 3:
+        parts.append(0)
+    return time(*parts)
+
+
+def next_token_number(doctor: DoctorProfile, token_date: date) -> int:
+    agg = Appointment.objects.filter(
+        doctor=doctor, token_date=token_date
+    ).aggregate(m=Max("token_number"))
+    return (agg["m"] or 0) + 1
+
+
+def tentative_booking_estimate(
+    doctor: DoctorProfile,
+    token_date: date,
+    *,
+    clinic: Clinic | int | None = None,
+    now: datetime | None = None,
+) -> dict | None:
+    """Next token number and tentative time for a date-only booking.
+
+    Tentative time follows token order: first window start + session_time*(token-1).
+    For today, if that time is already past, the next open slot is used instead.
+    """
+    start = booking_day_start(doctor, token_date, clinic=clinic, now=now)
+    if start is None:
+        return None
+    token_number = next_token_number(doctor, token_date)
+    session_mins = max(int(doctor.session_time or 15), 1)
+    base = datetime.combine(token_date, start)
+    if timezone.is_naive(base):
+        base = timezone.make_aware(base, PAKISTAN_TZ)
+    scheduled_at = base + timedelta(minutes=session_mins * (token_number - 1))
+
+    override_slot: time | None = None
+    current = now or pakistan_now()
+    if timezone.is_naive(current):
+        current = timezone.make_aware(current, PAKISTAN_TZ)
+    if token_date == current.astimezone(PAKISTAN_TZ).date() and scheduled_at <= current:
+        options = upcoming_available_dates(
+            doctor,
+            clinic=clinic,
+            days_ahead=0,
+            limit=1,
+        )
+        option = next(
+            (o for o in options if o["date"] == token_date.isoformat()), None
+        )
+        open_slots = open_slot_options(doctor, option, now=current) if option else []
+        if open_slots:
+            override_slot = time.fromisoformat(open_slots[0]["time"])
+            scheduled_at = timezone.make_aware(
+                datetime.combine(token_date, override_slot), PAKISTAN_TZ
+            )
+
+    return {
+        "token_number": token_number,
+        "start_time": start,
+        "slot_time": override_slot,
+        "scheduled_at": scheduled_at,
+    }
+
+
 class CancellationNotAllowed(Exception):
     """Patient-facing cancellation refused; ``code`` is a stable machine value."""
 

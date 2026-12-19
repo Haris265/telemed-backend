@@ -143,7 +143,7 @@ def _format_confirmed(data: dict[str, Any], *, roman_urdu: bool) -> str:
         if date_label:
             lines.append(f"- Date: {date_label}")
         if time_label:
-            lines.append(f"- Time: {time_label}")
+            lines.append(f"- Tentative time: {time_label}")
         if fee != "":
             lines.append(f"- Fee: Rs. {fee} (cash at clinic)")
         if token:
@@ -158,7 +158,7 @@ def _format_confirmed(data: dict[str, Any], *, roman_urdu: bool) -> str:
     if date_label:
         lines.append(f"- Date: {date_label}")
     if time_label:
-        lines.append(f"- Time: {time_label}")
+        lines.append(f"- Tentative time: {time_label}")
     if fee != "":
         lines.append(f"- Fee: Rs. {fee} (cash at clinic)")
     if token:
@@ -171,12 +171,10 @@ def _honest_not_confirmed(*, roman_urdu: bool, has_pending: bool, error_code: st
         if roman_urdu:
             return "Booking se pehle apna poora naam bata dein, phir haan likhein."
         return "Please share your full name first, then reply yes to confirm."
-    if error_code == "slot_taken":
+    if error_code in ("slot_taken", "slot_unavailable"):
         if roman_urdu:
-            return (
-                "Woh time ab available nahi. Doosra open time number se choose karein."
-            )
-        return "That time is no longer available. Please choose another open time."
+            return "Woh date ab available nahi. Doosri date choose karein."
+        return "That date is no longer available. Please choose another date."
     if error_code == "active_appointment_exists":
         if roman_urdu:
             return (
@@ -224,7 +222,7 @@ def _bare_choice_index(user_text: str) -> int | None:
 def _format_prepared(summary: dict[str, Any], *, roman_urdu: bool) -> str:
     doctor = summary.get("doctor") or "Doctor"
     clinic = summary.get("clinic") or ""
-    day = summary.get("date") or ""
+    day = summary.get("date_label") or summary.get("date") or ""
     time_label = summary.get("time") or ""
     fee = summary.get("fee") or ""
     if roman_urdu:
@@ -237,7 +235,7 @@ def _format_prepared(summary: dict[str, Any], *, roman_urdu: bool) -> str:
         if day:
             lines.append(f"- Date: {day}")
         if time_label:
-            lines.append(f"- Time: {time_label}")
+            lines.append(f"- Tentative time: {time_label}")
         if fee != "":
             lines.append(f"- Fee: Rs. {fee} (cash at clinic)")
         lines.append("Confirm ke liye haan / yes likhein.")
@@ -251,7 +249,7 @@ def _format_prepared(summary: dict[str, Any], *, roman_urdu: bool) -> str:
     if day:
         lines.append(f"- Date: {day}")
     if time_label:
-        lines.append(f"- Time: {time_label}")
+        lines.append(f"- Tentative time: {time_label}")
     if fee != "":
         lines.append(f"- Fee: Rs. {fee} (cash at clinic)")
     lines.append("Reply yes to confirm.")
@@ -298,17 +296,20 @@ def maybe_set_patient_name(
     return bool(payload.get("ok"))
 
 
-def maybe_fetch_times_from_date_number(
+def maybe_prepare_from_date_number(
     *,
     user_text: str,
     session: dict,
     tools_by_name: dict[str, Any],
     tool_results: list[dict[str, Any]],
-) -> str | None:
-    """If last offer was dates and user sends 1..n, fetch that date's times."""
-    if isinstance(session.get("last_offered_slots"), dict) and (
-        session["last_offered_slots"].get("times")
-    ):
+) -> dict[str, Any] | None:
+    """
+    If the last availability offer was dates and the user sends only 1..n,
+    stage the booking for that date (LLM may have skipped the tool).
+    """
+    if _prepare_ok_this_turn(tool_results):
+        return None
+    if "prepare_booking" not in tools_by_name:
         return None
     offered = session.get("last_offered_dates")
     if not isinstance(offered, dict):
@@ -317,8 +318,6 @@ def maybe_fetch_times_from_date_number(
     doctor_id = offered.get("doctor_id")
     if not items or not doctor_id:
         return None
-    if "get_doctor_availability" not in tools_by_name:
-        return None
     idx = _bare_choice_index(user_text)
     if idx is None or idx < 1 or idx > len(items):
         return None
@@ -326,71 +325,9 @@ def maybe_fetch_times_from_date_number(
     if not day:
         return None
     try:
-        content = tools_by_name["get_doctor_availability"].invoke(
-            {"doctor_id": int(doctor_id), "date": str(day)}
+        content = tools_by_name["prepare_booking"].invoke(
+            {"doctor_id": int(doctor_id), "token_date": str(day)}
         )
-    except Exception:
-        logger.exception("backup get_doctor_availability failed")
-        return None
-    record_tool_result(tool_results, "get_doctor_availability", str(content))
-    payload = _parse_tool_payload(str(content))
-    if not payload.get("ok"):
-        return None
-    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
-    times = data.get("times") or []
-    roman = detect_reply_language(user_text) == "roman_urdu"
-    label = items[idx - 1].get("date_label") or day
-    lines = []
-    if roman:
-        lines.append(f"{label} ke available times:")
-    else:
-        lines.append(f"Available times for {label}:")
-    for row in times:
-        n = row.get("n")
-        lab = row.get("label") or row.get("time")
-        lines.append(f"{n}. {lab}")
-    if roman:
-        lines.append("Number bata dein.")
-    else:
-        lines.append("Reply with a number.")
-    return "\n".join(lines)
-
-
-def maybe_prepare_from_slot_number(
-    *,
-    user_text: str,
-    session: dict,
-    tools_by_name: dict[str, Any],
-    tool_results: list[dict[str, Any]],
-) -> dict[str, Any] | None:
-    """
-    If the last availability offer was exact times and the user sends only 1..n,
-    ensure prepare_booking runs (LLM may have skipped the tool).
-    """
-    if _prepare_ok_this_turn(tool_results):
-        return None
-    if "prepare_booking" not in tools_by_name:
-        return None
-    offered = session.get("last_offered_slots")
-    if not isinstance(offered, dict):
-        return None
-    times = offered.get("times") or []
-    if not times:
-        return None
-    idx = _bare_choice_index(user_text)
-    if idx is None or idx < 1 or idx > len(times):
-        return None
-    doctor_id = offered.get("doctor_id")
-    day = offered.get("date")
-    if not doctor_id or not day:
-        return None
-    args = {
-        "doctor_id": int(doctor_id),
-        "token_date": str(day),
-        "slot_time": str(times[idx - 1]),
-    }
-    try:
-        content = tools_by_name["prepare_booking"].invoke(args)
     except Exception:
         logger.exception("backup prepare_booking failed")
         return None
@@ -411,22 +348,13 @@ def apply_booking_honesty(
 ) -> str:
     """
     Keep LLM tool-calling primary. Safety net only:
-    1) Bare 1..n after a times list → prepare_booking if LLM skipped it.
+    1) Bare 1..n after a dates list → prepare_booking for that date if LLM skipped it.
     2) Pending booking + clear yes → confirm_booking if LLM skipped it.
     3) Reply claims success without confirm ok → replace with honest message.
     """
     roman = detect_reply_language(user_text) == "roman_urdu"
 
-    times_reply = maybe_fetch_times_from_date_number(
-        user_text=user_text,
-        session=session,
-        tools_by_name=tools_by_name,
-        tool_results=tool_results,
-    )
-    if times_reply:
-        return times_reply
-
-    prepared_summary = maybe_prepare_from_slot_number(
+    prepared_summary = maybe_prepare_from_date_number(
         user_text=user_text,
         session=session,
         tools_by_name=tools_by_name,

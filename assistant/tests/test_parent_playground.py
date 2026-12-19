@@ -255,7 +255,7 @@ class ParentBoundBookingTests(TestCase):
         self.config = f.enable_assistant(self.clinic, plan_code="C")
         self.phone = "923008881122"
 
-    def test_parent_flow_books_second_numbered_slot(self):
+    def test_parent_flow_books_with_tentative_time(self):
         from datetime import date
 
         from appointments.services import pakistan_today
@@ -307,21 +307,20 @@ class ParentBoundBookingTests(TestCase):
             )
         )
         self.assertTrue(avail["ok"], avail)
-        times = avail["data"]["times"]
-        self.assertGreaterEqual(len(times), 2)
-        second = clinic_session["last_offered_slots"]["times"][1]
-        self.assertEqual(second, times[1]["time"])
+        self.assertNotIn("times", avail["data"])
+        self.assertIn("tentative_time", avail["data"])
+        self.assertIsNone(clinic_session.get("last_offered_slots"))
 
         prep = json.loads(
             tools["prepare_booking"].invoke(
                 {
                     "doctor_id": self.doctor.id,
                     "token_date": chosen["date"],
-                    "slot_time": second,
                 }
             )
         )
         self.assertTrue(prep["ok"], prep)
+        self.assertTrue(prep["data"]["confirm_summary"]["tentative"])
         clinic_session["turn_no"] = 2
         json.loads(tools["set_patient_name"].invoke({"name": "Parent Test Patient"}))
         confirm = json.loads(tools["confirm_booking"].invoke({}))

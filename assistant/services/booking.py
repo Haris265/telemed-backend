@@ -17,13 +17,15 @@ def book_cash_appointment(
     doctor: DoctorProfile,
     clinic: Clinic,
     token_date: date,
-    slot_time: time,
+    start_time: time | None = None,
+    slot_time: time | None = None,
 ) -> Appointment:
     fee = doctor.consultation_fee or Decimal("0")
     return book_token(
         patient,
         doctor,
         token_date,
+        start_time=start_time,
         slot_time=slot_time,
         clinic=clinic,
         notes="Booked via clinic assistant",

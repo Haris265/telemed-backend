@@ -10,8 +10,8 @@ from appointments.models import Appointment
 from appointments.services import (
     ActiveAppointmentExists,
     active_upcoming_appointment,
-    pakistan_now,
     pakistan_today,
+    tentative_booking_estimate,
 )
 from patients.serializers import clean_name
 
@@ -39,7 +39,6 @@ class NameArgs(BaseModel):
 class PrepareBookingArgs(BaseModel):
     doctor_id: int = Field(..., gt=0)
     token_date: str = Field(..., description="YYYY-MM-DD")
-    slot_time: str = Field(..., description="HH:MM:SS")
 
 
 class EmptyArgs(BaseModel):
@@ -78,7 +77,7 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
         set_patient_name(session, cleaned)
         return ok({"patient_name": cleaned})
 
-    def prepare_booking(doctor_id: int, token_date: str, slot_time: str) -> str:
+    def prepare_booking(doctor_id: int, token_date: str) -> str:
         doctor = repo.get_doctor(doctor_id)
         if doctor is None:
             return err("not_in_clinic", "That doctor is not available at this clinic.")
@@ -90,10 +89,6 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
             return err("invalid_argument", "token_date must be YYYY-MM-DD.")
         if not is_doctor_bookable_at_clinic(doctor, ctx.clinic, for_date=day):
             return err("doctor_on_vacation", vacation_block_message())
-        try:
-            slot = slot_svc.parse_slot_time(slot_time)
-        except Exception:
-            return err("invalid_argument", "slot_time must be HH:MM:SS.")
         if day < pakistan_today():
             return err("past_slot", "That date is in the past.")
         patient = find_patient_by_phone(ctx.phone)
@@ -105,20 +100,21 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
                     "This patient already has an active appointment.",
                     appointment=_appointment_facts(active),
                 )
-        open_times = slot_svc.open_times_for_date(doctor, ctx.clinic, day)
-        open_keys = {t["time"] for t in open_times}
-        key = slot.strftime("%H:%M:%S")
-        if key not in open_keys:
-            if day == pakistan_today() and slot <= pakistan_now().time():
-                return err("past_slot", "That time has already passed today.")
-            return err("slot_unavailable", "That time is not available.", hint="Pick another open slot.")
+        est = tentative_booking_estimate(doctor, day, clinic=ctx.clinic)
+        if est is None:
+            return err(
+                "slot_unavailable",
+                "That date has no open slots.",
+                hint="Pick another date from the availability list.",
+            )
         fee_fields = _fee_fields(doctor)
         pending = {
             "type": "booking",
             "doctor_id": doctor.id,
             "doctor_name": f"Dr. {doctor.full_name}",
             "token_date": day.isoformat(),
-            "slot_time": key,
+            "tentative_token_number": est["token_number"],
+            "tentative_time": est["scheduled_at"].isoformat(),
             "fee": fee_fields["fee"],
             "fee_label": fee_fields["fee_label"],
             "payment": fee_fields["payment"],
@@ -131,7 +127,10 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
                     "doctor": pending["doctor_name"],
                     "clinic": ctx.clinic.name,
                     "date": day.isoformat(),
-                    "time": slot_svc.label_slot(slot),
+                    "date_label": day.strftime("%d %b %Y"),
+                    "time": slot_svc.label_datetime(est["scheduled_at"]),
+                    "tentative": True,
+                    "token_number_preview": est["token_number"],
                     **fee_fields,
                 }
             }
@@ -157,11 +156,13 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
         if not is_doctor_bookable_at_clinic(doctor, ctx.clinic, for_date=day):
             set_pending(session, None)
             return err("doctor_on_vacation", vacation_block_message())
-        slot = slot_svc.parse_slot_time(pending["slot_time"])
-        open_times = slot_svc.open_times_for_date(doctor, ctx.clinic, day)
-        if slot.strftime("%H:%M:%S") not in {t["time"] for t in open_times}:
+        est = tentative_booking_estimate(doctor, day, clinic=ctx.clinic)
+        if est is None:
             set_pending(session, None)
-            return err("slot_taken", "That slot is no longer available. Offer alternatives.")
+            return err(
+                "slot_unavailable",
+                "That date is no longer available. Offer another date.",
+            )
         patient = get_or_create_patient(phone=ctx.phone, name=name)
         try:
             appt = book_cash_appointment(
@@ -169,7 +170,8 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
                 doctor=doctor,
                 clinic=ctx.clinic,
                 token_date=day,
-                slot_time=slot,
+                start_time=est["start_time"],
+                slot_time=est["slot_time"],
             )
         except ActiveAppointmentExists as exc:
             set_pending(session, None)
@@ -189,7 +191,8 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
                 "doctor": f"Dr. {doctor.full_name}",
                 "clinic": ctx.clinic.name,
                 "date_label": day.strftime("%d %b %Y"),
-                "time_label": slot_svc.label_slot(slot),
+                "time_label": slot_svc.label_datetime(appt.scheduled_at),
+                "tentative": True,
                 **_fee_fields(doctor),
             }
         )
@@ -207,12 +210,11 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
         ),
         wrap_tool(
             "prepare_booking",
-            "Stage a cash booking only after the patient has chosen one exact open time "
-            "returned by get_doctor_availability. Does not book yet.",
+            "Stage a cash booking for the date the patient chose. The patient never "
+            "picks a time: the server assigns the next token and a tentative time "
+            "in queue order. Does not book yet.",
             PrepareBookingArgs,
-            lambda doctor_id, token_date, slot_time: prepare_booking(
-                doctor_id, token_date, slot_time
-            ),
+            lambda doctor_id, token_date: prepare_booking(doctor_id, token_date),
         ),
         wrap_tool(
             "confirm_booking",

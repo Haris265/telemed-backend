@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import date as date_cls
+
 from pydantic import BaseModel, Field
 
+from appointments.services import tentative_booking_estimate
 from assistant.context import ClinicContext
 from assistant.repo import ClinicCatalogRepo
 from assistant.services import slots as slot_svc
@@ -30,28 +33,29 @@ def build_availability_tools(ctx: ClinicContext, session: dict):
             return err("doctor_inactive", "That doctor is currently inactive.")
         if date:
             try:
-                token_date = __import__("datetime").date.fromisoformat(date)
+                token_date = date_cls.fromisoformat(date)
             except ValueError:
                 return err("invalid_argument", "date must be YYYY-MM-DD.")
-            times = slot_svc.open_times_for_date(doctor, ctx.clinic, token_date)[:24]
-            numbered = [
-                {"n": i, "time": t["time"], "label": t["label"]}
-                for i, t in enumerate(times, start=1)
-            ]
-            session["last_offered_slots"] = {
-                "doctor_id": doctor.id,
-                "date": token_date.isoformat(),
-                "times": [t["time"] for t in times],
-                "labels": [t["label"] for t in times],
-            }
-            session["last_offered_dates"] = None
+            est = tentative_booking_estimate(doctor, token_date, clinic=ctx.clinic)
+            if est is None:
+                return err(
+                    "slot_unavailable",
+                    "No open slots on that date. Offer another date.",
+                )
+            session["last_offered_slots"] = None
             return ok(
                 {
                     "doctor_id": doctor.id,
                     "doctor_name": f"Dr. {doctor.full_name}",
                     "date": token_date.isoformat(),
-                    "times": numbered,
-                    "list_hint": "Show as 1. 2. 3. with label; patient may reply with only the number.",
+                    "date_label": token_date.strftime("%a %d %b %Y"),
+                    "tentative_time": slot_svc.label_datetime(est["scheduled_at"]),
+                    "tentative_token_number": est["token_number"],
+                    "note": (
+                        "Patient does not choose a time. Call prepare_booking with "
+                        "this doctor_id and token_date; the server assigns the next "
+                        "token and tentative time."
+                    ),
                 }
             )
         dates = slot_svc.next_available_dates(doctor, ctx.clinic, limit=5)
@@ -77,17 +81,19 @@ def build_availability_tools(ctx: ClinicContext, session: dict):
                 "doctor_id": doctor.id,
                 "doctor_name": f"Dr. {doctor.full_name}",
                 "dates": numbered_dates,
-                "list_hint": "Show as 1. 2. 3. with date_label; patient may reply with only the number.",
+                "list_hint": (
+                    "Show only these dates as 1. 2. 3. with date_label. Do not list "
+                    "exact times; the patient may reply with only the date number."
+                ),
             }
         )
 
     return [
         wrap_tool(
             "get_doctor_availability",
-            "Return open dates or exact bookable times for one doctor at this clinic. "
-            "Results include n indexes for numbered lists. "
-            "The times in the result are the only appointment times you may offer. "
-            "Do not present a clinic opening window as the appointment time.",
+            "Return open dates for one doctor at this clinic, or the tentative "
+            "booking time for one chosen date. Patients pick a date only; never "
+            "offer or mention exact time slots.",
             AvailabilityArgs,
             lambda doctor_id, date=None: get_doctor_availability(doctor_id, date),
         )

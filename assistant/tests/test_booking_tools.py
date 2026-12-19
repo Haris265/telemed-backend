@@ -1,8 +1,9 @@
 import json
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 
 from django.test import TestCase
 
+from appointments.models import Appointment
 from appointments.services import book_token, pakistan_today
 from assistant.context import ClinicContext
 from assistant.services.cancellation import cancel_for_patient
@@ -39,28 +40,25 @@ class BookingToolTests(TestCase):
     def _tools(self):
         return {t.name: t for t in build_tools(self.ctx, self.session)}
 
-    def test_two_phase_same_turn_rejected(self):
-        tools = self._tools()
+    def _future_date(self):
         from assistant.services import slots as slot_svc
 
-        dates = slot_svc.next_available_dates(self.doctor, self.clinic, limit=1)
-        self.assertTrue(dates)
-        times = slot_svc.open_times_for_date(
-            self.doctor,
-            self.clinic,
-            __import__("datetime").date.fromisoformat(dates[0]["date"]),
+        dates = slot_svc.next_available_dates(self.doctor, self.clinic, limit=5)
+        today = pakistan_today()
+        chosen = next(
+            row for row in dates if date.fromisoformat(row["date"]) > today
         )
-        self.assertTrue(times)
+        return chosen
+
+    def test_two_phase_same_turn_rejected(self):
+        tools = self._tools()
+        chosen = self._future_date()
         prep = json.loads(
             tools["prepare_booking"].invoke(
-                {
-                    "doctor_id": self.doctor.id,
-                    "token_date": dates[0]["date"],
-                    "slot_time": times[0]["time"],
-                }
+                {"doctor_id": self.doctor.id, "token_date": chosen["date"]}
             )
         )
-        self.assertTrue(prep["ok"])
+        self.assertTrue(prep["ok"], prep)
         # Same turn_no as prepare
         confirm = json.loads(tools["confirm_booking"].invoke({}))
         self.assertFalse(confirm["ok"])
@@ -68,20 +66,10 @@ class BookingToolTests(TestCase):
 
     def test_confirm_next_turn_needs_name_then_books(self):
         tools = self._tools()
-        from assistant.services import slots as slot_svc
-        from datetime import date
-
-        dates = slot_svc.next_available_dates(self.doctor, self.clinic, limit=1)
-        times = slot_svc.open_times_for_date(
-            self.doctor, self.clinic, date.fromisoformat(dates[0]["date"])
-        )
+        chosen = self._future_date()
         json.loads(
             tools["prepare_booking"].invoke(
-                {
-                    "doctor_id": self.doctor.id,
-                    "token_date": dates[0]["date"],
-                    "slot_time": times[0]["time"],
-                }
+                {"doctor_id": self.doctor.id, "token_date": chosen["date"]}
             )
         )
         self.session["turn_no"] = 2
@@ -91,39 +79,22 @@ class BookingToolTests(TestCase):
         confirm2 = json.loads(tools["confirm_booking"].invoke({}))
         self.assertTrue(confirm2["ok"], confirm2)
         self.assertIn("token_code", confirm2["data"])
-
-    def _future_open(self):
-        from assistant.services import slots as slot_svc
-
-        dates = slot_svc.next_available_dates(self.doctor, self.clinic, limit=5)
-        today = pakistan_today()
-        chosen = next(
-            row for row in dates if date.fromisoformat(row["date"]) > today
-        )
-        times = slot_svc.open_times_for_date(
-            self.doctor, self.clinic, date.fromisoformat(chosen["date"])
-        )
-        self.assertGreaterEqual(len(times), 2)
-        return chosen, times
+        self.assertIn("time_label", confirm2["data"])
 
     def test_prepare_blocks_existing_active_appointment(self):
-        chosen, times = self._future_open()
+        chosen = self._future_date()
         patient = f.make_patient(self.ctx.phone, name="Sara Ali")
         book_token(
             patient,
             self.doctor,
             date.fromisoformat(chosen["date"]) + timedelta(days=1),
-            slot_time=__import__("datetime").time(11, 0),
+            slot_time=time(11, 0),
             clinic=self.clinic,
         )
         tools = self._tools()
         prep = json.loads(
             tools["prepare_booking"].invoke(
-                {
-                    "doctor_id": self.doctor.id,
-                    "token_date": chosen["date"],
-                    "slot_time": times[0]["time"],
-                }
+                {"doctor_id": self.doctor.id, "token_date": chosen["date"]}
             )
         )
         self.assertFalse(prep["ok"])
@@ -134,17 +105,11 @@ class BookingToolTests(TestCase):
         self.assertIsNone(self.session["pending"])
 
     def test_confirm_blocks_appointment_created_after_prepare(self):
-        from assistant.services import slots as slot_svc
-
-        chosen, times = self._future_open()
+        chosen = self._future_date()
         tools = self._tools()
         prep = json.loads(
             tools["prepare_booking"].invoke(
-                {
-                    "doctor_id": self.doctor.id,
-                    "token_date": chosen["date"],
-                    "slot_time": times[0]["time"],
-                }
+                {"doctor_id": self.doctor.id, "token_date": chosen["date"]}
             )
         )
         self.assertTrue(prep["ok"], prep)
@@ -153,7 +118,7 @@ class BookingToolTests(TestCase):
             patient,
             self.doctor,
             date.fromisoformat(chosen["date"]),
-            slot_time=slot_svc.parse_slot_time(times[1]["time"]),
+            start_time=time(9, 0),
             clinic=self.clinic,
         )
         self.session["turn_no"] = 2
@@ -165,34 +130,26 @@ class BookingToolTests(TestCase):
         self.assertIsNone(self.session["pending"])
 
     def test_cancel_then_prepare_and_confirm(self):
-        chosen, times = self._future_open()
+        chosen = self._future_date()
         patient = f.make_patient(self.ctx.phone, name="Sara Ali")
         existing = book_token(
             patient,
             self.doctor,
             date.fromisoformat(chosen["date"]) + timedelta(days=1),
-            slot_time=__import__("datetime").time(11, 0),
+            slot_time=time(11, 0),
             clinic=self.clinic,
         )
         tools = self._tools()
         blocked = json.loads(
             tools["prepare_booking"].invoke(
-                {
-                    "doctor_id": self.doctor.id,
-                    "token_date": chosen["date"],
-                    "slot_time": times[0]["time"],
-                }
+                {"doctor_id": self.doctor.id, "token_date": chosen["date"]}
             )
         )
         self.assertEqual(blocked["error"]["code"], "active_appointment_exists")
         cancel_for_patient(existing.id, patient=patient, clinic=self.clinic)
         prep = json.loads(
             tools["prepare_booking"].invoke(
-                {
-                    "doctor_id": self.doctor.id,
-                    "token_date": chosen["date"],
-                    "slot_time": times[0]["time"],
-                }
+                {"doctor_id": self.doctor.id, "token_date": chosen["date"]}
             )
         )
         self.assertTrue(prep["ok"], prep)
@@ -202,19 +159,17 @@ class BookingToolTests(TestCase):
         self.assertTrue(confirm["ok"], confirm)
 
     def test_prepare_and_confirm_share_fee_fields(self):
-        chosen, times = self._future_open()
+        chosen = self._future_date()
         tools = self._tools()
         prep = json.loads(
             tools["prepare_booking"].invoke(
-                {
-                    "doctor_id": self.doctor.id,
-                    "token_date": chosen["date"],
-                    "slot_time": times[0]["time"],
-                }
+                {"doctor_id": self.doctor.id, "token_date": chosen["date"]}
             )
         )
         self.assertTrue(prep["ok"], prep)
         summary = prep["data"]["confirm_summary"]
+        self.assertTrue(summary["tentative"])
+        self.assertIn("time", summary)
         self.session["turn_no"] = 2
         json.loads(tools["set_patient_name"].invoke({"name": "Sara Ali"}))
         confirm = json.loads(tools["confirm_booking"].invoke({}))
@@ -225,9 +180,8 @@ class BookingToolTests(TestCase):
         self.assertEqual(summary["fee_label"], FEE_LABEL)
         self.assertEqual(summary["clinic"], self.clinic.name)
 
-    def test_availability_numbers_slots_and_second_index_books(self):
-        """Tool returns 1..n times; preparing index 2 matches last_offered_slots[1]."""
-        chosen, times = self._future_open()
+    def test_availability_date_returns_tentative_time_not_slots(self):
+        chosen = self._future_date()
         tools = self._tools()
         avail = json.loads(
             tools["get_doctor_availability"].invoke(
@@ -235,29 +189,85 @@ class BookingToolTests(TestCase):
             )
         )
         self.assertTrue(avail["ok"], avail)
-        numbered = avail["data"]["times"]
-        self.assertGreaterEqual(len(numbered), 2)
-        self.assertEqual(numbered[0]["n"], 1)
-        self.assertEqual(numbered[1]["n"], 2)
-        offered = self.session.get("last_offered_slots")
-        self.assertIsNotNone(offered)
-        self.assertEqual(offered["date"], chosen["date"])
-        self.assertEqual(offered["times"][1], numbered[1]["time"])
+        data = avail["data"]
+        self.assertNotIn("times", data)
+        self.assertIn("tentative_time", data)
+        self.assertEqual(data["tentative_token_number"], 1)
+        self.assertIsNone(self.session.get("last_offered_slots"))
 
-        # Simulate patient saying "2" / second slot → prepare that exact time.
-        second = offered["times"][1]
         prep = json.loads(
             tools["prepare_booking"].invoke(
-                {
-                    "doctor_id": self.doctor.id,
-                    "token_date": chosen["date"],
-                    "slot_time": second,
-                }
+                {"doctor_id": self.doctor.id, "token_date": chosen["date"]}
             )
         )
         self.assertTrue(prep["ok"], prep)
-        self.session["turn_no"] = 2
-        json.loads(tools["set_patient_name"].invoke({"name": "Ordinal Patient"}))
-        confirm = json.loads(tools["confirm_booking"].invoke({}))
-        self.assertTrue(confirm["ok"], confirm)
-        self.assertIn("token_code", confirm["data"])
+        self.assertEqual(prep["data"]["confirm_summary"]["time"], data["tentative_time"])
+
+    def test_two_patients_get_sequential_tokens_and_tentative_times(self):
+        # Mirror Dr. Hammad: 6:00 PM - 9:00 PM, 10-minute sessions.
+        from catalog.models import DoctorAvailability
+
+        DoctorAvailability.objects.filter(doctor=self.doctor).delete()
+        for weekday in range(7):
+            DoctorAvailability.objects.create(
+                doctor=self.doctor,
+                clinic=self.clinic,
+                weekday=weekday,
+                specific_date=None,
+                start_time=time(18, 0),
+                end_time=time(21, 0),
+                is_active=True,
+            )
+        self.doctor.session_time = 10
+        self.doctor.save(update_fields=["session_time"])
+
+        chosen = self._future_date()
+        day = date.fromisoformat(chosen["date"])
+
+        def book_for(phone: str, name: str):
+            session = {
+                "turn_no": 1,
+                "patient_name": "",
+                "pending": None,
+                "refs": [],
+                "messages": [],
+                "summary": "",
+            }
+            ctx = ClinicContext(
+                clinic=self.clinic,
+                config=self.config,
+                plan=self.config.plan,
+                phone=phone,
+            )
+            tools = {t.name: t for t in build_tools(ctx, session)}
+            prep = json.loads(
+                tools["prepare_booking"].invoke(
+                    {"doctor_id": self.doctor.id, "token_date": chosen["date"]}
+                )
+            )
+            self.assertTrue(prep["ok"], prep)
+            summary = prep["data"]["confirm_summary"]
+            session["turn_no"] = 2
+            json.loads(tools["set_patient_name"].invoke({"name": name}))
+            confirm = json.loads(tools["confirm_booking"].invoke({}))
+            self.assertTrue(confirm["ok"], confirm)
+            return summary, confirm["data"]
+
+        first_summary, first_confirm = book_for("923001111111", "Patient One")
+        self.assertEqual(first_summary["time"], "6:00 PM")
+        self.assertEqual(first_confirm["time_label"], "6:00 PM")
+
+        second_summary, second_confirm = book_for("923002222222", "Patient Two")
+        self.assertEqual(second_summary["time"], "6:10 PM")
+        self.assertEqual(second_confirm["time_label"], "6:10 PM")
+
+        appts = list(
+            Appointment.objects.filter(doctor=self.doctor, token_date=day)
+            .order_by("token_number")
+        )
+        self.assertEqual([a.token_number for a in appts], [1, 2])
+        self.assertEqual(
+            [a.token_number for a in appts],
+            sorted(a.token_number for a in appts),
+        )
+        self.assertNotEqual(appts[0].token_code, appts[1].token_code)
