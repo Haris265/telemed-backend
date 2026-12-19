@@ -143,7 +143,7 @@ def _format_confirmed(data: dict[str, Any], *, roman_urdu: bool) -> str:
         if date_label:
             lines.append(f"- Date: {date_label}")
         if time_label:
-            lines.append(f"- Tentative time: {time_label}")
+            lines.append(f"- Reporting time: {time_label}")
         if fee != "":
             lines.append(f"- Fee: Rs. {fee} (cash at clinic)")
         if token:
@@ -158,7 +158,7 @@ def _format_confirmed(data: dict[str, Any], *, roman_urdu: bool) -> str:
     if date_label:
         lines.append(f"- Date: {date_label}")
     if time_label:
-        lines.append(f"- Tentative time: {time_label}")
+        lines.append(f"- Reporting time: {time_label}")
     if fee != "":
         lines.append(f"- Fee: Rs. {fee} (cash at clinic)")
     if token:
@@ -225,6 +225,7 @@ def _format_prepared(summary: dict[str, Any], *, roman_urdu: bool) -> str:
     day = summary.get("date_label") or summary.get("date") or ""
     time_label = summary.get("time") or ""
     fee = summary.get("fee") or ""
+    token_preview = summary.get("token_number_preview")
     if roman_urdu:
         lines = [
             "Draft ready hai. Confirm se pehle check kar lein:",
@@ -234,8 +235,10 @@ def _format_prepared(summary: dict[str, Any], *, roman_urdu: bool) -> str:
             lines.append(f"- Clinic: {clinic}")
         if day:
             lines.append(f"- Date: {day}")
+        if token_preview:
+            lines.append(f"- Token number: {token_preview}")
         if time_label:
-            lines.append(f"- Tentative time: {time_label}")
+            lines.append(f"- Reporting time: {time_label}")
         if fee != "":
             lines.append(f"- Fee: Rs. {fee} (cash at clinic)")
         lines.append("Confirm ke liye haan / yes likhein.")
@@ -248,8 +251,10 @@ def _format_prepared(summary: dict[str, Any], *, roman_urdu: bool) -> str:
         lines.append(f"- Clinic: {clinic}")
     if day:
         lines.append(f"- Date: {day}")
+    if token_preview:
+        lines.append(f"- Token number: {token_preview}")
     if time_label:
-        lines.append(f"- Tentative time: {time_label}")
+        lines.append(f"- Reporting time: {time_label}")
     if fee != "":
         lines.append(f"- Fee: Rs. {fee} (cash at clinic)")
     lines.append("Reply yes to confirm.")

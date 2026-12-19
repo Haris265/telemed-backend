@@ -51,7 +51,7 @@ def _appointment_facts(appt: Appointment) -> dict:
         "token_code": appt.token_code,
         "doctor": f"Dr. {appt.doctor.full_name}",
         "date_label": appt.token_date.strftime("%d %b %Y"),
-        "time_label": slot_svc.label_datetime(appt.scheduled_at),
+        "time_label": slot_svc.label_reporting_time(appt),
         "can_cancel": flags["can_cancel"],
         "cancel_until": flags["cancel_until"],
     }
@@ -114,7 +114,7 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
             "doctor_name": f"Dr. {doctor.full_name}",
             "token_date": day.isoformat(),
             "tentative_token_number": est["token_number"],
-            "tentative_time": est["scheduled_at"].isoformat(),
+            "tentative_time": est["token_display_time"].isoformat(),
             "fee": fee_fields["fee"],
             "fee_label": fee_fields["fee_label"],
             "payment": fee_fields["payment"],
@@ -128,7 +128,10 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
                     "clinic": ctx.clinic.name,
                     "date": day.isoformat(),
                     "date_label": day.strftime("%d %b %Y"),
-                    "time": slot_svc.label_datetime(est["scheduled_at"]),
+                    "time": slot_svc.label_datetime(est["token_display_time"]),
+                    "reporting_time": slot_svc.label_datetime(
+                        est["token_display_time"]
+                    ),
                     "tentative": True,
                     "token_number_preview": est["token_number"],
                     **fee_fields,
@@ -191,7 +194,8 @@ def build_booking_tools(ctx: ClinicContext, session: dict):
                 "doctor": f"Dr. {doctor.full_name}",
                 "clinic": ctx.clinic.name,
                 "date_label": day.strftime("%d %b %Y"),
-                "time_label": slot_svc.label_datetime(appt.scheduled_at),
+                "time_label": slot_svc.label_reporting_time(appt),
+                "token_number": appt.token_number,
                 "tentative": True,
                 **_fee_fields(doctor),
             }

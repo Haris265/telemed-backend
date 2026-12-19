@@ -14,6 +14,7 @@ from appointments.services import (
     book_token,
     format_clock,
     generate_slots_for_windows,
+    pakistan_localtime,
     pakistan_now,
     pakistan_today,
     upcoming_available_dates,
@@ -699,7 +700,9 @@ def _book_cash_appointment(
         )
         return
 
-    slot_label = session.context.get("slot_label") or format_clock(slot_time)
+    slot_label = format_clock(
+        pakistan_localtime(appt.reporting_time or appt.scheduled_at).time()
+    )
     _reset_to_menu(session)
     client.send_text(
         phone,
@@ -800,7 +803,9 @@ def _book_bank_after_ocr(
     filename = f"slip_{appt.id}_{result.reference[:32] or 'payment'}{ext}"
     appt.payment_slip.save(filename, ContentFile(image_bytes), save=True)
 
-    slot_label = session.context.get("slot_label") or format_clock(slot_time)
+    slot_label = format_clock(
+        pakistan_localtime(appt.reporting_time or appt.scheduled_at).time()
+    )
     _reset_to_menu(session)
     client.send_text(
         phone,

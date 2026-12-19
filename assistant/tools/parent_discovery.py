@@ -148,7 +148,7 @@ def build_parent_discovery_tools(parent_session: dict):
                     "doctor": f"Dr. {appt.doctor.full_name}",
                     "date": appt.token_date.isoformat(),
                     "date_label": appt.token_date.strftime("%d %b %Y"),
-                    "time_label": slot_svc.label_datetime(appt.scheduled_at),
+                    "time_label": slot_svc.label_reporting_time(appt),
                     "status": appt.status,
                     "can_cancel": flags["can_cancel"],
                     "cancel_until": flags["cancel_until"],

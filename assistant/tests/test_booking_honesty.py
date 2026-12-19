@@ -103,7 +103,7 @@ class HonestyBackupTests(TestCase):
         self.assertEqual(pending["token_date"], chosen["date"])
         self.assertNotIn("slot_time", pending)
         self.assertIn("Draft ready", reply)
-        self.assertIn("Tentative time", reply)
+        self.assertIn("Reporting time", reply)
         self.assertNotIn("ZZ-999", reply)
         self.assertTrue(
             any(r["name"] == "prepare_booking" and r["ok"] for r in tool_results)
@@ -129,7 +129,7 @@ class HonestyBackupTests(TestCase):
             tool_results=tool_results,
         )
         self.assertIn("Token:", reply)
-        self.assertIn("Tentative time:", reply)
+        self.assertIn("Reporting time:", reply)
         self.assertNotIn("FAKE-001", reply)
         self.assertTrue(
             any(r["name"] == "confirm_booking" and r["ok"] for r in tool_results)
@@ -173,7 +173,7 @@ class HonestyBackupTests(TestCase):
             tool_results=tool_results,
         )
         self.assertIn("Draft ready", reply)
-        self.assertIn("Tentative time", reply)
+        self.assertIn("Reporting time", reply)
         self.assertIsNotNone(self.session.get("pending"))
         self.assertNotIn("times list", reply.lower())
         # A second call in the same turn should not re-prepare.

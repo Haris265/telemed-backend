@@ -13,6 +13,8 @@ from patients.models import PatientProfile
 from .models import Appointment
 
 PAKISTAN_TZ = ZoneInfo("Asia/Karachi")
+TOKEN_REPORTING_OFFSET_MINUTES = 5
+MIN_CONSULTATION_DURATION_MINUTES = 5
 
 
 def pakistan_now() -> datetime:
@@ -54,18 +56,84 @@ def resolve_end_minutes(start: time, end: time) -> int:
     return end_m
 
 
-def generate_slot_times(start: time, end: time, session_mins: int) -> list[time]:
-    step = max(int(session_mins or 15), 5)
+def _coerce_time(value: time | str) -> time:
+    if isinstance(value, time):
+        return value
+    parts = [int(x) for x in str(value).split(":")[:3]]
+    while len(parts) < 3:
+        parts.append(0)
+    return time(*parts)
+
+
+def _minutes_to_time(minutes: int) -> time:
+    minutes %= 24 * 60
+    return time(hour=minutes // 60, minute=minutes % 60)
+
+
+def generate_shift_slots(
+    shift_start: time | str,
+    shift_end: time | str,
+    consultation_duration: int,
+) -> list[dict]:
+    """Divide a doctor shift into sequential slots with token + reporting times.
+
+    - actual slot start = shift_start + slot_index * consultation_duration
+    - token_number = slot_index + 1 (sequence starts from the beginning of shift)
+    - token_display_time (patient reporting time) = actual start - 5 minutes
+    """
+    start = _coerce_time(shift_start)
+    end = _coerce_time(shift_end)
+    if start == end:
+        return []
+    duration = max(
+        int(consultation_duration or 15), MIN_CONSULTATION_DURATION_MINUTES
+    )
     start_m = _minutes(start)
     end_m = resolve_end_minutes(start, end)
-    out: list[time] = []
-    t = start_m
-    while t + step <= end_m:
-        out.append(time(hour=(t // 60) % 24, minute=t % 60))
-        t += step
-    if not out and start_m < end_m:
-        out.append(start)
-    return out
+
+    slots: list[dict] = []
+    cursor = start_m
+    token_number = 1
+    while cursor + duration <= end_m:
+        display_m = cursor - TOKEN_REPORTING_OFFSET_MINUTES
+        slots.append(
+            {
+                "token_number": token_number,
+                "slot_index": token_number - 1,
+                "actual_slot_start": _minutes_to_time(cursor),
+                "actual_slot_end": _minutes_to_time(cursor + duration),
+                "token_display_time": _minutes_to_time(display_m),
+                "display_day_offset": -1 if display_m < 0 else 0,
+            }
+        )
+        cursor += duration
+        token_number += 1
+
+    if not slots and start_m < end_m:
+        display_m = start_m - TOKEN_REPORTING_OFFSET_MINUTES
+        slots.append(
+            {
+                "token_number": 1,
+                "slot_index": 0,
+                "actual_slot_start": _minutes_to_time(start_m),
+                "actual_slot_end": _minutes_to_time(min(end_m, start_m + duration)),
+                "token_display_time": _minutes_to_time(display_m),
+                "display_day_offset": -1 if display_m < 0 else 0,
+            }
+        )
+    return slots
+
+
+def token_display_datetime(actual_start: datetime) -> datetime:
+    """Patient reporting time: exactly 5 minutes before the actual slot start."""
+    return actual_start - timedelta(minutes=TOKEN_REPORTING_OFFSET_MINUTES)
+
+
+def generate_slot_times(start: time, end: time, session_mins: int) -> list[time]:
+    return [
+        row["actual_slot_start"]
+        for row in generate_shift_slots(start, end, session_mins)
+    ]
 
 
 def generate_slots_for_windows(
@@ -263,36 +331,6 @@ def open_slot_options(
     return slots
 
 
-def booking_day_start(
-    doctor: DoctorProfile,
-    token_date: date,
-    *,
-    clinic: Clinic | int | None = None,
-    now: datetime | None = None,
-) -> time | None:
-    """Earliest session start for this doctor/date/clinic; None if unavailable or full."""
-    today = pakistan_today()
-    if token_date < today:
-        return None
-    days_ahead = max((token_date - today).days, 0)
-    options = upcoming_available_dates(
-        doctor,
-        clinic=clinic,
-        days_ahead=days_ahead,
-        limit=days_ahead + 1,
-    )
-    key = token_date.isoformat()
-    option = next((o for o in options if o["date"] == key), None)
-    if option is None:
-        return None
-    if not open_slot_options(doctor, option, now=now):
-        return None
-    parts = [int(x) for x in str(option["start"]).split(":")[:3]]
-    while len(parts) < 3:
-        parts.append(0)
-    return time(*parts)
-
-
 def next_token_number(doctor: DoctorProfile, token_date: date) -> int:
     agg = Appointment.objects.filter(
         doctor=doctor, token_date=token_date
@@ -307,47 +345,85 @@ def tentative_booking_estimate(
     clinic: Clinic | int | None = None,
     now: datetime | None = None,
 ) -> dict | None:
-    """Next token number and tentative time for a date-only booking.
+    """Next token number, actual slot time and reporting time for a booking.
 
-    Tentative time follows token order: first window start + session_time*(token-1).
-    For today, if that time is already past, the next open slot is used instead.
+    The actual slot time is anchored on real bookings: last non-cancelled
+    appointment's scheduled_at + consultation_duration. With no bookings yet it
+    starts at the window start (for today, the next open slot after now, so a
+    past time is never offered). The patient-facing reporting time is always
+    5 minutes before the actual slot start.
     """
-    start = booking_day_start(doctor, token_date, clinic=clinic, now=now)
-    if start is None:
-        return None
-    token_number = next_token_number(doctor, token_date)
-    session_mins = max(int(doctor.session_time or 15), 1)
-    base = datetime.combine(token_date, start)
-    if timezone.is_naive(base):
-        base = timezone.make_aware(base, PAKISTAN_TZ)
-    scheduled_at = base + timedelta(minutes=session_mins * (token_number - 1))
-
-    override_slot: time | None = None
     current = now or pakistan_now()
     if timezone.is_naive(current):
         current = timezone.make_aware(current, PAKISTAN_TZ)
-    if token_date == current.astimezone(PAKISTAN_TZ).date() and scheduled_at <= current:
-        options = upcoming_available_dates(
-            doctor,
-            clinic=clinic,
-            days_ahead=0,
-            limit=1,
+    current = current.astimezone(PAKISTAN_TZ)
+    if token_date < current.date():
+        return None
+
+    days_ahead = max((token_date - current.date()).days, 0)
+    options = upcoming_available_dates(
+        doctor,
+        clinic=clinic,
+        days_ahead=days_ahead,
+        limit=days_ahead + 1,
+    )
+    key = token_date.isoformat()
+    option = next((o for o in options if o["date"] == key), None)
+    if option is None:
+        return None
+    open_slots = open_slot_options(doctor, option, now=current)
+    if not open_slots:
+        return None
+
+    start = _coerce_time(option["start"])
+    session_mins = max(
+        int(doctor.session_time or 15), MIN_CONSULTATION_DURATION_MINUTES
+    )
+    token_number = next_token_number(doctor, token_date)
+
+    last_scheduled = (
+        Appointment.objects.filter(
+            doctor=doctor,
+            token_date=token_date,
         )
-        option = next(
-            (o for o in options if o["date"] == token_date.isoformat()), None
+        .exclude(status=Appointment.Status.CANCELLED)
+        .aggregate(m=Max("scheduled_at"))["m"]
+    )
+    if last_scheduled is not None:
+        if timezone.is_naive(last_scheduled):
+            last_scheduled = timezone.make_aware(last_scheduled, PAKISTAN_TZ)
+        scheduled_at = last_scheduled.astimezone(PAKISTAN_TZ) + timedelta(
+            minutes=session_mins
         )
-        open_slots = open_slot_options(doctor, option, now=current) if option else []
-        if open_slots:
-            override_slot = time.fromisoformat(open_slots[0]["time"])
-            scheduled_at = timezone.make_aware(
-                datetime.combine(token_date, override_slot), PAKISTAN_TZ
-            )
+    else:
+        scheduled_at = timezone.make_aware(
+            datetime.combine(token_date, start), PAKISTAN_TZ
+        )
+
+    if scheduled_at <= current:
+        override = time.fromisoformat(open_slots[0]["time"])
+        scheduled_at = timezone.make_aware(
+            datetime.combine(token_date, override), PAKISTAN_TZ
+        )
+
+    windows = option.get("windows") or [
+        {"start": option["start"], "end": option["end"]}
+    ]
+    latest_end = 0
+    for win in windows:
+        s_t = _coerce_time(win["start"])
+        e_t = _coerce_time(win["end"])
+        latest_end = max(latest_end, resolve_end_minutes(s_t, e_t))
+    local = scheduled_at.astimezone(PAKISTAN_TZ)
+    if local.hour * 60 + local.minute >= latest_end:
+        return None
 
     return {
         "token_number": token_number,
         "start_time": start,
-        "slot_time": override_slot,
+        "slot_time": local.time().replace(microsecond=0),
         "scheduled_at": scheduled_at,
+        "token_display_time": token_display_datetime(scheduled_at),
     }
 
 
@@ -526,7 +602,7 @@ def book_token(
             if timezone.is_naive(base):
                 base = timezone.make_aware(base, PAKISTAN_TZ)
             scheduled_at = base + timedelta(
-                minutes=doctor.session_time * (next_token - 1)
+                minutes=doctor.consultation_duration * (next_token - 1)
             )
 
         create_kwargs: dict = {
@@ -534,6 +610,7 @@ def book_token(
             "doctor": doctor,
             "clinic": clinic,
             "scheduled_at": scheduled_at,
+            "token_display_time": token_display_datetime(scheduled_at),
             "token_date": token_date,
             "token_number": next_token,
             "status": Appointment.Status.UPCOMING,
@@ -569,7 +646,7 @@ def queue_info(appointment: Appointment) -> dict:
     """Live token queue / ETA for a single appointment."""
     doctor = appointment.doctor
     day = appointment.token_date
-    session_mins = max(int(doctor.session_time or 15), 1)
+    session_mins = doctor.consultation_duration
     today = pakistan_today()
     now = timezone.now()
 
@@ -648,6 +725,8 @@ def queue_info(appointment: Appointment) -> dict:
     local_estimated = pakistan_localtime(estimated)
     approx = format_clock(local_estimated.time())
     date_label = appointment.token_date.strftime("%d %b %Y")
+    reporting_dt = appointment.reporting_time or appointment.scheduled_at
+    reporting_local = pakistan_localtime(reporting_dt)
 
     return {
         "appointment_id": appointment.id,
@@ -666,6 +745,8 @@ def queue_info(appointment: Appointment) -> dict:
         "phase": phase,
         "estimated_at": estimated.isoformat(),
         "scheduled_at": appointment.scheduled_at.isoformat(),
+        "token_display_time": reporting_dt.isoformat(),
+        "reporting_time_label": format_clock(reporting_local.time()),
         "approx_time": approx,
         "date_label": date_label,
         "doctor_name": doctor.full_name,

@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db import models
 from django.db.models import UniqueConstraint
 from django.utils import timezone
@@ -51,6 +53,11 @@ class Appointment(models.Model):
         related_name="appointments",
     )
     scheduled_at = models.DateTimeField()
+    token_display_time = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Patient reporting time: actual slot start minus 5 minutes.",
+    )
     token_date = models.DateField(db_index=True)
     token_number = models.PositiveIntegerField()
     status = models.CharField(
@@ -120,7 +127,17 @@ class Appointment(models.Model):
     def save(self, *args, **kwargs):
         if not self.token_date:
             self.token_date = timezone.localdate()
+        if self.token_display_time is None and self.scheduled_at:
+            self.token_display_time = self.scheduled_at - timedelta(minutes=5)
         super().save(*args, **kwargs)
+
+    @property
+    def reporting_time(self):
+        if self.token_display_time:
+            return self.token_display_time
+        if self.scheduled_at:
+            return self.scheduled_at - timedelta(minutes=5)
+        return None
 
     @staticmethod
     def doctor_initials(doctor: DoctorProfile) -> str:

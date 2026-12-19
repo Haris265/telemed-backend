@@ -50,7 +50,7 @@ class PolicyTextTests(SimpleTestCase):
         self.assertIn("One active appointment", text)
         self.assertIn("Ask before scheduling", text)
         self.assertIn("never ask for or show a time slot", text)
-        self.assertIn("Tentative time", text)
+        self.assertIn("Reporting time", text)
         self.assertIn("No invented booking state", text)
         self.assertIn("one consultation fee", text)
         self.assertIn("Numbered choices", text)

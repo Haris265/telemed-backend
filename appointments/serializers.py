@@ -129,6 +129,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
     doctor_name = serializers.CharField(source="doctor.full_name", read_only=True)
     clinic_name = serializers.CharField(source="clinic.name", read_only=True, default=None)
     token_code = serializers.CharField(read_only=True)
+    reporting_time_label = serializers.SerializerMethodField()
     payment_slip = serializers.SerializerMethodField()
     visit_duration_seconds = serializers.SerializerMethodField()
     attachment_count = serializers.SerializerMethodField()
@@ -147,6 +148,8 @@ class AppointmentSerializer(serializers.ModelSerializer):
             "clinic",
             "clinic_name",
             "scheduled_at",
+            "token_display_time",
+            "reporting_time_label",
             "token_date",
             "token_number",
             "token_code",
@@ -176,6 +179,8 @@ class AppointmentSerializer(serializers.ModelSerializer):
             "token_date",
             "token_number",
             "token_code",
+            "token_display_time",
+            "reporting_time_label",
             "payment_method",
             "payment_status",
             "payment_amount_expected",
@@ -196,6 +201,14 @@ class AppointmentSerializer(serializers.ModelSerializer):
         from config.media_views import protected_media_url
 
         return protected_media_url(obj.payment_slip.name, self.context.get("request"))
+
+    def get_reporting_time_label(self, obj):
+        reporting = getattr(obj, "reporting_time", None)
+        if not reporting:
+            return ""
+        from appointments.services import format_clock, pakistan_localtime
+
+        return format_clock(pakistan_localtime(reporting).time())
 
     def get_visit_duration_seconds(self, obj):
         if not obj.visit_started_at:

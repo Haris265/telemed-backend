@@ -115,3 +115,9 @@ def label_slot(value: str | time) -> str:
 def label_datetime(dt: datetime) -> str:
     local = pakistan_localtime(dt)
     return format_clock(local.time())
+
+
+def label_reporting_time(appointment) -> str:
+    """Patient-facing reporting time (token_display_time = slot start - 5 min)."""
+    reporting = getattr(appointment, "reporting_time", None) or appointment.scheduled_at
+    return format_clock(pakistan_localtime(reporting).time())

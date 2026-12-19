@@ -4,7 +4,7 @@ from datetime import date, time, timedelta
 from django.test import TestCase
 
 from appointments.models import Appointment
-from appointments.services import book_token, pakistan_today
+from appointments.services import book_token, pakistan_localtime, pakistan_today
 from assistant.context import ClinicContext
 from assistant.services.cancellation import cancel_for_patient
 from assistant.services.patients import get_or_create_patient
@@ -254,12 +254,12 @@ class BookingToolTests(TestCase):
             return summary, confirm["data"]
 
         first_summary, first_confirm = book_for("923001111111", "Patient One")
-        self.assertEqual(first_summary["time"], "6:00 PM")
-        self.assertEqual(first_confirm["time_label"], "6:00 PM")
+        self.assertEqual(first_summary["time"], "5:55 PM")
+        self.assertEqual(first_confirm["time_label"], "5:55 PM")
 
         second_summary, second_confirm = book_for("923002222222", "Patient Two")
-        self.assertEqual(second_summary["time"], "6:10 PM")
-        self.assertEqual(second_confirm["time_label"], "6:10 PM")
+        self.assertEqual(second_summary["time"], "6:05 PM")
+        self.assertEqual(second_confirm["time_label"], "6:05 PM")
 
         appts = list(
             Appointment.objects.filter(doctor=self.doctor, token_date=day)
@@ -271,3 +271,11 @@ class BookingToolTests(TestCase):
             sorted(a.token_number for a in appts),
         )
         self.assertNotEqual(appts[0].token_code, appts[1].token_code)
+        self.assertEqual(
+            [pakistan_localtime(a.scheduled_at).time() for a in appts],
+            [time(18, 0), time(18, 10)],
+        )
+        self.assertEqual(
+            [pakistan_localtime(a.token_display_time).time() for a in appts],
+            [time(17, 55), time(18, 5)],
+        )

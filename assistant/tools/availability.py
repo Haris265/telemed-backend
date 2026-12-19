@@ -49,12 +49,15 @@ def build_availability_tools(ctx: ClinicContext, session: dict):
                     "doctor_name": f"Dr. {doctor.full_name}",
                     "date": token_date.isoformat(),
                     "date_label": token_date.strftime("%a %d %b %Y"),
-                    "tentative_time": slot_svc.label_datetime(est["scheduled_at"]),
+                    "tentative_time": slot_svc.label_datetime(
+                        est["token_display_time"]
+                    ),
+                    "token_display_time": est["token_display_time"].isoformat(),
                     "tentative_token_number": est["token_number"],
                     "note": (
                         "Patient does not choose a time. Call prepare_booking with "
                         "this doctor_id and token_date; the server assigns the next "
-                        "token and tentative time."
+                        "token and reporting time (5 minutes before the actual slot)."
                     ),
                 }
             )

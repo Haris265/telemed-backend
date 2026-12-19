@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
 import uuid
@@ -82,7 +83,8 @@ class DoctorProfile(models.Model):
     )
     session_time = models.PositiveIntegerField(
         default=15,
-        help_text="Consultation session length in minutes",
+        validators=[MinValueValidator(5)],
+        help_text="Consultation duration in minutes (min 5).",
     )
     consultation_fee = models.DecimalField(
         max_digits=10,
@@ -102,6 +104,10 @@ class DoctorProfile(models.Model):
     @property
     def full_name(self):
         return f"{self.first_name} {self.last_name}".strip()
+
+    @property
+    def consultation_duration(self) -> int:
+        return max(int(self.session_time or 15), 5)
 
     def has_active_subscription(self) -> bool:
         today = timezone.localdate()

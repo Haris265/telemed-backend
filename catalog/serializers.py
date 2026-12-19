@@ -248,8 +248,8 @@ class DoctorMeUpdateSerializer(serializers.ModelSerializer):
         fields = ("first_name", "last_name", "email", "session_time", "consultation_fee")
 
     def validate_session_time(self, value):
-        if value < 1:
-            raise serializers.ValidationError("session_time must be at least 1 minute.")
+        if value < 5:
+            raise serializers.ValidationError("session_time must be at least 5 minutes.")
         return value
 
     def validate_consultation_fee(self, value):
