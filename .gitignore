@@ -13,3 +13,4 @@ data/*.sqlite3
 media/
 staticfiles/
 assistant/tests/live/artifacts/
+PatientCareFirebaseAdminKeys.json

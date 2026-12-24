@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "whatsapp",
     "marketing",
     "leads",
+    "notifications",
     "assistant",
     "billing",   
     "clinic_bot",
@@ -224,6 +225,12 @@ DEFAULT_FROM_EMAIL = _default_from_email
 CONTACT_NOTIFY_EMAILS = [
     e.strip() for e in os.getenv("CONTACT_NOTIFY_EMAILS", "").split(",") if e.strip()
 ]
+
+# Firebase Cloud Messaging (patient push notifications).
+FIREBASE_CREDENTIALS_FILE = os.getenv(
+    "FIREBASE_CREDENTIALS_FILE",
+    str(BASE_DIR / "PatientCareFirebaseAdminKeys.json"),
+).strip()
 
 # Per-doctor Embedded Signup (Meta WhatsApp Cloud API)
 META_APP_ID = os.getenv("META_APP_ID", "").strip()
