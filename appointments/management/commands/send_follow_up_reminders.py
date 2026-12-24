@@ -23,6 +23,8 @@ class Command(BaseCommand):
     )
 
     def handle(self, *args, **options):
+        from notifications.services import notify_follow_up_reminder
+
         now = timezone.localtime()
         tomorrow = (now + timedelta(days=1)).date()
 
@@ -48,6 +50,13 @@ class Command(BaseCommand):
             follow_local = timezone.localtime(att.follow_up_at)
             if follow_local.date() != tomorrow:
                 continue
+
+            try:
+                notify_follow_up_reminder(att)
+            except Exception:
+                logger.exception(
+                    "Follow-up notification failed for attachment %s", att.id
+                )
 
             appt = att.appointment
             patient = appt.patient

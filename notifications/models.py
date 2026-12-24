@@ -37,6 +37,12 @@ class PatientNotification(models.Model):
     class Kind(models.TextChoices):
         APPOINTMENT_BOOKED = "appointment_booked", "Appointment booked"
         QUEUE_TURN = "queue_turn", "Queue turn"
+        FOLLOW_UP = "follow_up", "Follow-up reminder"
+        DOCTOR_VACATION = "doctor_vacation", "Doctor on vacation"
+        APPOINTMENT_CANCELLED = "appointment_cancelled", "Appointment cancelled"
+        SUBSCRIPTION_DUE = "subscription_due", "Subscription due"
+        TODAY_APPOINTMENT = "today_appointment", "Today's appointments"
+        FOLLOW_UP_VISIT = "follow_up_visit", "Follow-up visits"
         GENERAL = "general", "General"
 
     user = models.ForeignKey(

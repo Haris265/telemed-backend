@@ -429,6 +429,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "appointments.auto_cancel_expired_appointments",
         "schedule": crontab(minute=5, hour=0),
     },
+    "send-doctor-notifications": {
+        "task": "notifications.send_doctor_notifications",
+        "schedule": crontab(minute=0, hour=8),
+    },
 }
 
 # Load production system checks (config.E001 / config.E002).

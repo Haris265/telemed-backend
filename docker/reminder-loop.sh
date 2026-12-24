@@ -19,6 +19,8 @@ while true; do
   if [ "$H" = "08" ] && [ "$M" -lt 5 ]; then
     echo "$(date -Iseconds) running send_follow_up_reminders"
     python manage.py send_follow_up_reminders || true
+    echo "$(date -Iseconds) running send_doctor_notifications"
+    python manage.py send_doctor_notifications || true
     sleep 300
   fi
   sleep 60

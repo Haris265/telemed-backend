@@ -4,7 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import IsPatient
+from accounts.permissions import IsDoctor, IsPatient
 
 from .models import DeviceToken, PatientNotification
 from .serializers import DeviceTokenSerializer, PatientNotificationSerializer
@@ -100,3 +100,23 @@ class PatientNotificationReadAllView(APIView):
             user=request.user, is_read=False
         ).update(is_read=True, read_at=timezone.now())
         return Response({"updated": updated})
+
+
+class DoctorDeviceTokenRegisterView(DeviceTokenRegisterView):
+    permission_classes = [IsAuthenticated, IsDoctor]
+
+
+class DoctorNotificationListView(PatientNotificationListView):
+    permission_classes = [IsAuthenticated, IsDoctor]
+
+
+class DoctorNotificationUnreadCountView(PatientNotificationUnreadCountView):
+    permission_classes = [IsAuthenticated, IsDoctor]
+
+
+class DoctorNotificationReadView(PatientNotificationReadView):
+    permission_classes = [IsAuthenticated, IsDoctor]
+
+
+class DoctorNotificationReadAllView(PatientNotificationReadAllView):
+    permission_classes = [IsAuthenticated, IsDoctor]

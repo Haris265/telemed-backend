@@ -8,8 +8,14 @@ from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 
 from appointments.models import Appointment
+from catalog.models import DoctorClinic
 
-from .services import notify_appointment_booked, notify_queue_turn
+from .services import (
+    notify_appointment_booked,
+    notify_appointment_cancelled,
+    notify_doctor_vacation,
+    notify_queue_turn,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +44,11 @@ def _appointment_notifications(sender, instance, created, **kwargs):
         if previous is None or previous == instance.status:
             return
         if instance.status in (
+            Appointment.Status.CANCELLED,
+            Appointment.Status.REJECTED,
+        ):
+            notify_appointment_cancelled(instance)
+        if instance.status in (
             Appointment.Status.COMPLETED,
             Appointment.Status.CANCELLED,
             Appointment.Status.REJECTED,
@@ -45,3 +56,15 @@ def _appointment_notifications(sender, instance, created, **kwargs):
             notify_queue_turn(instance)
     except Exception:
         logger.exception("Appointment notification signal failed for %s", instance.pk)
+
+
+@receiver(post_save, sender=DoctorClinic)
+def _doctor_vacation_notifications(sender, instance, **kwargs):
+    if not instance.on_vacation:
+        return
+    try:
+        notify_doctor_vacation(instance)
+    except Exception:
+        logger.exception(
+            "Doctor vacation notification signal failed for link %s", instance.pk
+        )
