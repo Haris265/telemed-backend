@@ -425,6 +425,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "billing.expire_subscriptions",
         "schedule": crontab(minute=5, hour=0),
     },
+    "auto-cancel-expired-appointments": {
+        "task": "appointments.auto_cancel_expired_appointments",
+        "schedule": crontab(minute=5, hour=0),
+    },
 }
 
 # Load production system checks (config.E001 / config.E002).

@@ -492,6 +492,31 @@ def cancel_appointment_by_patient(
         return appt
 
 
+def auto_cancel_expired_appointments(*, today: date | None = None) -> int:
+    """Cancels UPCOMING appointments whose date has passed without completion."""
+    cutoff = today or pakistan_today()
+    now_label = pakistan_localtime(timezone.now()).strftime("%d %b %Y %I:%M %p")
+    cancelled = 0
+    with transaction.atomic():
+        qs = (
+            Appointment.objects.select_for_update()
+            .filter(status=Appointment.Status.UPCOMING, token_date__lt=cutoff)
+            .select_related("doctor", "clinic")
+            .order_by("token_date", "token_number", "id")
+        )
+        for appt in qs:
+            appt.status = Appointment.Status.CANCELLED
+            line = (
+                f"Auto-cancelled: appointment date "
+                f"{appt.token_date.strftime('%d %b %Y')} passed without completion "
+                f"({now_label})."
+            )
+            appt.notes = f"{appt.notes}\n{line}" if appt.notes else line
+            appt.save(update_fields=["status", "notes", "updated_at"])
+            cancelled += 1
+    return cancelled
+
+
 def can_cancel_appointment(
     appointment: Appointment,
     *,
