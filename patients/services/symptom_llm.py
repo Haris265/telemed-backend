@@ -69,8 +69,86 @@ SPECIALITY_GROUPS: tuple[tuple[str, ...], ...] = (
     ("urolog", "kidney", "urinary", "nephro"),
     ("psych", "mental", "behav"),
     ("ophthal", "eye", "vision"),
+    ("dental", "dentist", "tooth", "teeth", "oral"),
     ("general", "physician", "family", "internal medicine", "medicine"),
 )
+
+# Curated, HTTP-200 verified official reference pages (checked 2026-12).
+# LLM-generated URLs are never shown to patients; the backend picks from this
+# allowlist by speciality group. Unknown specialities get a plain source label
+# with an empty url.
+CITATION_LIBRARY: dict[tuple[str, ...], dict[str, str]] = {
+    ("dermat", "skin"): {
+        "source": "NHS",
+        "title": "Itchy skin",
+        "url": "https://www.nhs.uk/conditions/itchy-skin/",
+    },
+    ("cardio", "heart", "cardiac"): {
+        "source": "NHS",
+        "title": "Cardiovascular disease",
+        "url": "https://www.nhs.uk/conditions/cardiovascular-disease/",
+    },
+    ("gastro", "stomach", "digest", "hepat", "liver"): {
+        "source": "NHS",
+        "title": "Stomach ache",
+        "url": "https://www.nhs.uk/conditions/stomach-ache/",
+    },
+    ("neuro", "brain", "nerve"): {
+        "source": "NHS",
+        "title": "Headaches",
+        "url": "https://www.nhs.uk/conditions/headaches/",
+    },
+    ("ent", "ear", "nose", "throat", "otolaryng"): {
+        "source": "NHS",
+        "title": "Earache",
+        "url": "https://www.nhs.uk/conditions/earache/",
+    },
+    ("ortho", "bone", "joint", "spine", "physio", "rheum"): {
+        "source": "NHS",
+        "title": "Joint pain",
+        "url": "https://www.nhs.uk/conditions/joint-pain/",
+    },
+    ("gyn", "obstet", "women", "pregnan"): {
+        "source": "NHS",
+        "title": "Women's health",
+        "url": "https://www.nhs.uk/womens-health/",
+    },
+    ("pediat", "child", "neonat"): {
+        "source": "NHS",
+        "title": "Baby",
+        "url": "https://www.nhs.uk/conditions/baby/",
+    },
+    ("pulmo", "lung", "respir", "chest"): {
+        "source": "NHS",
+        "title": "Chest infection",
+        "url": "https://www.nhs.uk/conditions/chest-infection/",
+    },
+    ("urolog", "kidney", "urinary", "nephro"): {
+        "source": "NHS",
+        "title": "Urinary tract infections (UTIs)",
+        "url": "https://www.nhs.uk/conditions/urinary-tract-infections-utis/",
+    },
+    ("psych", "mental", "behav"): {
+        "source": "NHS",
+        "title": "Mental health",
+        "url": "https://www.nhs.uk/mental-health/",
+    },
+    ("ophthal", "eye", "vision"): {
+        "source": "NHS",
+        "title": "Eye injuries",
+        "url": "https://www.nhs.uk/conditions/eye-injuries/",
+    },
+    ("dental", "dentist", "tooth", "teeth", "oral"): {
+        "source": "NHS",
+        "title": "Toothache",
+        "url": "https://www.nhs.uk/conditions/toothache/",
+    },
+    ("general", "physician", "family", "internal medicine", "medicine"): {
+        "source": "NHS",
+        "title": "NHS Health A to Z",
+        "url": "https://www.nhs.uk/conditions/",
+    },
+}
 
 
 def _build_system_prompt(active_names: list[str]) -> str:
@@ -98,8 +176,8 @@ def _build_system_prompt(active_names: list[str]) -> str:
         "- message: neutral, at most 2 sentences, no diagnosis or treatment advice.\n"
         "- reason: one short sentence explaining why that type of specialist "
         "evaluates these symptoms.\n"
-        "- citation.url must be a real page on mayoclinic.org, nhs.uk, who.int, "
-        "or cpsp.edu.pk.\n"
+        "- citation.source must be one of Mayo Clinic, NHS, WHO, or CPSP; the "
+        "backend replaces citation.url with a verified official link.\n"
         "- Every recommendation must include a citation; when not emergency and "
         "nothing specific fits, recommend \"General Physician\".\n"
         "- Keep JSON keys in English. Use Roman Urdu in message only when the "
@@ -120,6 +198,17 @@ def _matches_roots(norm: str, roots: tuple[str, ...]) -> bool:
         if len(root) >= 4 and root in norm:
             return True
     return False
+
+
+def _citation_for_specialty(name: str) -> dict[str, str] | None:
+    target = _norm_name(name)
+    if not target:
+        return None
+    for group in SPECIALITY_GROUPS:
+        if _matches_roots(target, group):
+            curated = CITATION_LIBRARY.get(group)
+            return dict(curated) if curated else None
+    return None
 
 
 def _match_speciality(name: str, active: list[Speciality]) -> Speciality | None:
@@ -321,17 +410,30 @@ def analyze_symptoms_with_llm(
         specialty = str(item.get("specialty") or "").strip()[:80]
         if not specialty:
             continue
-        citation = _normalize_citation(item.get("citation"))
-        if citation is None:
+        normalized_citation = _normalize_citation(item.get("citation"))
+        if normalized_citation is None:
             logger.warning(
                 "Symptom LLM recommendation dropped (invalid citation): %s",
                 specialty,
             )
             continue
+        matched = _match_speciality(specialty, active_specialities)
+        curated = _citation_for_specialty(specialty) or (
+            _citation_for_specialty(matched.name) if matched is not None else None
+        )
+        if curated is not None:
+            citation = curated
+        else:
+            # No verified link for this speciality: plain source label only.
+            citation = {
+                "source": normalized_citation["source"],
+                "title": normalized_citation["title"],
+                "url": "",
+            }
         recommendations.append(
             {
                 "specialty": specialty,
-                "speciality": _match_speciality(specialty, active_specialities),
+                "speciality": matched,
                 "reason": str(item.get("reason") or "").strip()[:300],
                 "citation": citation,
             }

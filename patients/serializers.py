@@ -77,6 +77,12 @@ def issue_tokens_for_user(user: User) -> dict:
 
 
 class PatientProfileSerializer(serializers.ModelSerializer):
+    def validate_name(self, value):
+        cleaned = clean_name(value)
+        if not cleaned:
+            raise serializers.ValidationError("Enter a valid name.")
+        return cleaned
+
     class Meta:
         model = PatientProfile
         fields = (
@@ -317,14 +323,12 @@ class PatientBookSerializer(serializers.Serializer):
 
 
 class SymptomCheckRequestSerializer(serializers.Serializer):
-    symptoms = serializers.CharField(min_length=10, max_length=4000)
+    symptoms = serializers.CharField(min_length=1, max_length=4000)
 
     def validate_symptoms(self, value):
         text = (value or "").strip()
-        if len(text) < 10:
-            raise serializers.ValidationError(
-                "Please describe your symptoms in at least 10 characters."
-            )
+        if not text:
+            raise serializers.ValidationError("Please describe your symptoms.")
         return text
 
 

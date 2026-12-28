@@ -7,6 +7,8 @@ from .views import (
     PatientAppointmentDetailView,
     PatientAppointmentListCreateView,
     PatientAppointmentQueueView,
+    PatientAppointmentsMarkSeenView,
+    PatientAppointmentsUnreadCountView,
     PatientClinicDetailView,
     PatientContactPhoneView,
     PatientDoctorAvailabilityView,
@@ -47,6 +49,16 @@ urlpatterns = [
         "appointments/",
         PatientAppointmentListCreateView.as_view(),
         name="patient-appointments",
+    ),
+    path(
+        "appointments/unread-count/",
+        PatientAppointmentsUnreadCountView.as_view(),
+        name="patient-appointments-unread-count",
+    ),
+    path(
+        "appointments/mark-seen/",
+        PatientAppointmentsMarkSeenView.as_view(),
+        name="patient-appointments-mark-seen",
     ),
     path(
         "appointments/<int:pk>/",

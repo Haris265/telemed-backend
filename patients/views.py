@@ -1,10 +1,12 @@
 import logging
+import time as time_module
 import uuid
 from datetime import time
 
 from django.conf import settings
 from django.core.cache import cache
 from django.db.models import Count, Q
+from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -145,6 +147,25 @@ class RequestOtpView(APIView):
         ser = RequestOtpSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         phone_value = ser.validated_data["phone"]
+
+        cooldown = int(getattr(settings, "OTP_RESEND_COOLDOWN_SECONDS", 60) or 0)
+        cooldown_key = f"otp_cooldown:{phone.canonical_phone(phone_value)}"
+        if cooldown > 0:
+            sent_at = cache.get(cooldown_key)
+            if sent_at:
+                elapsed = time_module.time() - float(sent_at)
+                remaining = max(1, int(cooldown - elapsed))
+                if remaining > 0:
+                    return Response(
+                        {
+                            "detail": "Please wait before requesting another code.",
+                            "retry_after": remaining,
+                            "resend_cooldown_seconds": cooldown,
+                        },
+                        status=status.HTTP_429_TOO_MANY_REQUESTS,
+                        headers={"Retry-After": str(remaining)},
+                    )
+
         if _is_otp_test_phone(phone_value):
             otp = _otp_test_code()
         else:
@@ -177,12 +198,15 @@ class RequestOtpView(APIView):
             )
 
         cache_otp(phone_value, otp, timeout=300)
+        if cooldown > 0:
+            cache.set(cooldown_key, time_module.time(), timeout=cooldown)
 
         patient = PatientProfile.objects.filter(phone=phone_value).first()
         payload = {
             "detail": "OTP sent.",
             "phone": phone_value,
             "needs_name": patient is None or not (patient.name or "").strip(),
+            "resend_cooldown_seconds": cooldown,
         }
         if settings.DEBUG:
             payload["otp"] = otp
@@ -390,6 +414,37 @@ class PatientAppointmentListCreateView(generics.ListCreateAPIView):
                 "queue": queue_info(appt),
             },
             status=status.HTTP_201_CREATED,
+        )
+
+
+class PatientAppointmentsUnreadCountView(APIView):
+    permission_classes = [IsAuthenticated, IsPatient]
+
+    def get(self, request):
+        patient = _patient_for_user(request.user)
+        if not patient:
+            return Response({"detail": "Patient profile not found."}, status=404)
+        qs = Appointment.objects.filter(
+            patient=patient,
+            status=Appointment.Status.UPCOMING,
+            token_date__gte=pakistan_today(),
+        )
+        if patient.appointments_seen_at:
+            qs = qs.filter(created_at__gt=patient.appointments_seen_at)
+        return Response({"count": qs.count()})
+
+
+class PatientAppointmentsMarkSeenView(APIView):
+    permission_classes = [IsAuthenticated, IsPatient]
+
+    def post(self, request):
+        patient = _patient_for_user(request.user)
+        if not patient:
+            return Response({"detail": "Patient profile not found."}, status=404)
+        patient.appointments_seen_at = timezone.now()
+        patient.save(update_fields=["appointments_seen_at", "updated_at"])
+        return Response(
+            {"appointments_seen_at": patient.appointments_seen_at.isoformat()}
         )
 
 

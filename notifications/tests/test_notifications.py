@@ -207,6 +207,7 @@ class NotificationTriggerTests(TestCase):
                     pakistan_today(),
                     slot_time=time(9, 0),
                     clinic=self.clinic,
+                    allow_past_slot=True,
                 )
 
         notif = PatientNotification.objects.get(
@@ -234,6 +235,7 @@ class NotificationTriggerTests(TestCase):
             day,
             slot_time=time(9, 0),
             clinic=self.clinic,
+            allow_past_slot=True,
         )
         appt2 = book_token(
             self.patient2,
@@ -241,6 +243,7 @@ class NotificationTriggerTests(TestCase):
             day,
             slot_time=time(9, 15),
             clinic=self.clinic,
+            allow_past_slot=True,
         )
         PatientNotification.objects.all().delete()
 
@@ -276,6 +279,7 @@ class NotificationTriggerTests(TestCase):
             day,
             slot_time=time(10, 0),
             clinic=self.clinic,
+            allow_past_slot=True,
         )
         appt2 = book_token(
             self.patient2,
@@ -283,6 +287,7 @@ class NotificationTriggerTests(TestCase):
             day,
             slot_time=time(10, 15),
             clinic=self.clinic,
+            allow_past_slot=True,
         )
         PatientNotification.objects.all().delete()
 
@@ -308,6 +313,7 @@ class NotificationTriggerTests(TestCase):
                 pakistan_today(),
                 slot_time=time(11, 0),
                 clinic=self.clinic,
+                allow_past_slot=True,
             )
         self.assertEqual(PatientNotification.objects.count(), 0)
         mock_push.assert_not_called()

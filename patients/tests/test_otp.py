@@ -28,6 +28,7 @@ class GenerateOtpTests(TestCase):
     OTP_VENDOR_CHANNEL="parent",
     OTP_TEST_PHONES="923355562123",
     OTP_TEST_CODE="123456",
+    OTP_RESEND_COOLDOWN_SECONDS=60,
     VENDOR_GATEWAY_BASE_URL="https://vendor.test.example",
     VENDOR_PARENT_API_KEY="wab_test_parent",
     VENDOR_CLINIC_API_KEY="wab_test_clinic",
@@ -36,9 +37,7 @@ class RequestOtpViewTests(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.phone = "03001112233"
-        cache.delete(f"otp:{self.phone}")
-        cache.delete("otp:03355562123")
-        cache.delete("otp:923355562123")
+        cache.clear()
 
     @patch("patients.views.send_vendor_message")
     def test_success_queues_otp_and_caches(self, mock_send):
@@ -54,6 +53,7 @@ class RequestOtpViewTests(TestCase):
         )
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["detail"], "OTP sent.")
+        self.assertEqual(res.data["resend_cooldown_seconds"], 60)
         self.assertIn("otp", res.data)
         otp = res.data["otp"]
         self.assertEqual(len(otp), 6)
@@ -84,6 +84,39 @@ class RequestOtpViewTests(TestCase):
         self.assertEqual(cache.get("otp:03355562123"), "123456")
         self.assertEqual(mock_send.call_args.kwargs["channel"], "parent")
         self.assertIn("123456", mock_send.call_args.kwargs["message"])
+
+    @patch("patients.views.send_vendor_message")
+    def test_resend_within_cooldown_returns_429(self, mock_send):
+        mock_send.return_value = {
+            "success": True,
+            "jobId": "job_1",
+            "status": "queued",
+        }
+        first = self.client.post(
+            "/api/patient/auth/request-otp/",
+            {"phone": self.phone},
+            format="json",
+        )
+        self.assertEqual(first.status_code, 200)
+
+        second = self.client.post(
+            "/api/patient/auth/request-otp/",
+            {"phone": self.phone},
+            format="json",
+        )
+        self.assertEqual(second.status_code, 429)
+        self.assertEqual(second.data["resend_cooldown_seconds"], 60)
+        self.assertGreaterEqual(second.data["retry_after"], 1)
+        self.assertIn("Retry-After", second.headers)
+        mock_send.assert_called_once()
+
+        cache.delete("otp_cooldown:923001112233")
+        third = self.client.post(
+            "/api/patient/auth/request-otp/",
+            {"phone": self.phone},
+            format="json",
+        )
+        self.assertEqual(third.status_code, 200)
 
     @patch("patients.views.send_vendor_message")
     def test_vendor_failure_returns_502_and_no_cache(self, mock_send):

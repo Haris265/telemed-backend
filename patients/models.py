@@ -24,6 +24,7 @@ class PatientProfile(models.Model):
         help_text="Platform-wide Medical Record number (e.g. MR-000001).",
     )
     is_verified = models.BooleanField(default=False)
+    appointments_seen_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

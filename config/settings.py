@@ -232,6 +232,11 @@ FIREBASE_CREDENTIALS_FILE = os.getenv(
     str(BASE_DIR / "PatientCareFirebaseAdminKeys.json"),
 ).strip()
 
+# Signed URL validity for protected visit/payment media downloads.
+PROTECTED_MEDIA_URL_MAX_AGE_SECONDS = int(
+    os.getenv("PROTECTED_MEDIA_URL_MAX_AGE_SECONDS", "3600") or "3600"
+)
+
 # Per-doctor Embedded Signup (Meta WhatsApp Cloud API)
 META_APP_ID = os.getenv("META_APP_ID", "").strip()
 META_APP_SECRET = os.getenv("META_APP_SECRET", "").strip() or META_WA_APP_SECRET
@@ -398,6 +403,9 @@ OTP_VENDOR_CHANNEL = _otp_channel if _otp_channel in ("clinic", "parent") else "
 # Comma-separated phones that always receive a fixed OTP (any common PK format).
 OTP_TEST_PHONES = os.getenv("OTP_TEST_PHONES", "923355562123").strip()
 OTP_TEST_CODE = os.getenv("OTP_TEST_CODE", "123456").strip() or "123456"
+OTP_RESEND_COOLDOWN_SECONDS = int(
+    os.getenv("OTP_RESEND_COOLDOWN_SECONDS", "60") or "60"
+)
 # Stored for a later phase (status webhook not implemented yet)
 VENDOR_PARENT_WEBHOOK_SECRET = os.getenv("VENDOR_PARENT_WEBHOOK_SECRET", "").strip()
 VENDOR_CLINIC_WEBHOOK_SECRET = os.getenv("VENDOR_CLINIC_WEBHOOK_SECRET", "").strip()

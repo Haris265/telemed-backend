@@ -84,6 +84,26 @@ def _validate_window(
     }
 
 
+def normalize_weekday_slot_payload(item: Any) -> Any:
+    """Accept closed-day aliases (closed/is_closed/enabled) and missing times."""
+    if not isinstance(item, dict):
+        return item
+    data = dict(item)
+    if "is_active" not in data:
+        if "closed" in data:
+            data["is_active"] = not bool(data.get("closed"))
+        elif "is_closed" in data:
+            data["is_active"] = not bool(data.get("is_closed"))
+        elif "enabled" in data:
+            data["is_active"] = bool(data.get("enabled"))
+    if not bool(data.get("is_active", True)):
+        if not data.get("start_time"):
+            data["start_time"] = "00:00:00"
+        if not data.get("end_time"):
+            data["end_time"] = "00:00:00"
+    return data
+
+
 def replace_weekly_availability(
     doctor: DoctorProfile,
     clinic: Clinic,
@@ -97,6 +117,7 @@ def replace_weekly_availability(
     for item in slots:
         if not isinstance(item, dict):
             raise AvailabilityWriteError("Each slot must be an object.")
+        item = normalize_weekday_slot_payload(item)
         start = parse_clock_time(item.get("start_time"))
         end = parse_clock_time(item.get("end_time"))
         weekday = int(item.get("weekday"))

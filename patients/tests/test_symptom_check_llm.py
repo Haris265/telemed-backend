@@ -91,7 +91,11 @@ class SymptomCheckLlmTests(TestCase):
         rec = res.data["recommendations"][0]
         self.assertEqual(rec["specialty"], "Dermatologist")
         self.assertEqual(rec["speciality"]["name"], "Dermatology")
-        self.assertEqual(rec["citation"]["source"], "Mayo Clinic")
+        self.assertEqual(rec["citation"]["source"], "NHS")
+        self.assertEqual(
+            rec["citation"]["url"],
+            "https://www.nhs.uk/conditions/itchy-skin/",
+        )
         doctor_ids = {d["id"] for d in rec["doctors"]}
         self.assertIn(self.derm_doc.id, doctor_ids)
         self.assertNotIn(self.cardio_doc.id, doctor_ids)
@@ -140,7 +144,7 @@ class SymptomCheckLlmTests(TestCase):
         self.assertIn("Rescue 1122", res.data["emergency_advice"])
 
     @patch("patients.services.symptom_llm.call_symptom_llm")
-    def test_invalid_citation_host_falls_back_to_source_homepage(self, mock_call):
+    def test_llm_url_is_replaced_with_curated_verified_citation(self, mock_call):
         payload = _llm_payload()
         payload["recommendations"][0]["citation"] = {
             "source": "Mayo Clinic",
@@ -153,8 +157,38 @@ class SymptomCheckLlmTests(TestCase):
 
         self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
         citation = res.data["recommendations"][0]["citation"]
-        self.assertEqual(citation["source"], "Mayo Clinic")
-        self.assertEqual(citation["url"], "https://www.mayoclinic.org")
+        self.assertEqual(citation["source"], "NHS")
+        self.assertEqual(
+            citation["url"],
+            "https://www.nhs.uk/conditions/itchy-skin/",
+        )
+        self.assertNotIn("evil.example", citation["url"])
+
+    @patch("patients.services.symptom_llm.call_symptom_llm")
+    def test_unknown_speciality_gets_plain_source_without_url(self, mock_call):
+        payload = _llm_payload(
+            recommendations=[
+                {
+                    "specialty": "Podiatrist",
+                    "reason": "Foot and ankle conditions are evaluated by a podiatrist.",
+                    "citation": {
+                        "source": "Mayo Clinic",
+                        "title": "Podiatry",
+                        "url": "https://www.mayoclinic.org/departments-centers/podiatry",
+                    },
+                }
+            ]
+        )
+        mock_call.return_value = payload
+
+        res = self._post("Pain in my big toe for two days")
+
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
+        self.assertEqual(res.data["engine"], "llm")
+        rec = res.data["recommendations"][0]
+        self.assertIsNone(rec["speciality"])
+        self.assertEqual(rec["citation"]["source"], "Mayo Clinic")
+        self.assertEqual(rec["citation"]["url"], "")
 
     @patch("patients.services.symptom_llm.call_symptom_llm")
     def test_unknown_source_and_bad_url_drops_recommendation_and_falls_back(
@@ -195,10 +229,26 @@ class SymptomCheckLlmTests(TestCase):
         self.assertIn("Dermatology", spec_names)
         self.assertIn(self.derm_doc.id, {d["id"] for d in res.data["recommended_doctors"]})
 
-    def test_too_short_symptoms_rejected(self):
-        res = self._post("rash")
+    def test_empty_symptoms_rejected(self):
+        res = self._post("   ")
 
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @patch("patients.services.symptom_llm.call_symptom_llm")
+    def test_short_capsule_symptom_accepted(self, mock_call):
+        mock_call.return_value = _llm_payload()
+        res = self._post("Fever")
+
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
+        self.assertEqual(res.data["engine"], "llm")
+
+    def test_rule_endpoint_accepts_short_capsule_symptom(self):
+        res = self.client.post(
+            "/api/patient/symptoms/check/",
+            {"symptoms": "Fever"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
 
     def test_requires_authentication(self):
         self.client.force_authenticate(user=None)

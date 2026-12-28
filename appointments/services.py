@@ -281,6 +281,18 @@ class ActiveAppointmentExists(ValueError):
         )
 
 
+class SameDayAppointmentExists(ValueError):
+    """Patient already has an active appointment on this date."""
+
+    def __init__(self, appointment: Appointment):
+        self.appointment = appointment
+        super().__init__(
+            f"You already have Token {appointment.token_code} on "
+            f"{appointment.token_date.strftime('%d %b %Y')}. "
+            "Only one appointment per day is allowed."
+        )
+
+
 def active_upcoming_appointment(
     patient: PatientProfile,
     clinic: Clinic,
@@ -560,8 +572,19 @@ def book_token(
     payment_ocr_status: str = "",
     payment_verified_at=None,
     enforce_single_active: bool = False,
+    allow_past_slot: bool = False,
 ) -> Appointment:
     with transaction.atomic():
+        # Lock the patient row so concurrent bookings for the same patient
+        # cannot both pass the one-active-per-day check.
+        PatientProfile.objects.select_for_update().filter(pk=patient.pk).exists()
+        if (
+            slot_time is not None
+            and not allow_past_slot
+            and token_date == pakistan_today()
+            and slot_time <= pakistan_now().time()
+        ):
+            raise ValueError("Selected time has already passed.")
         if clinic is not None:
             from catalog.booking_eligibility import (
                 is_doctor_bookable_at_clinic,
@@ -575,27 +598,23 @@ def book_token(
         if enforce_single_active:
             if clinic is None:
                 raise ValueError("A clinic is required to enforce one active appointment.")
-            # Lock the patient row so two concurrent bookings cannot both pass.
-            PatientProfile.objects.select_for_update().filter(pk=patient.pk).exists()
             active = active_upcoming_appointment(patient, clinic, lock=True)
             if active is not None:
                 raise ActiveAppointmentExists(active)
 
-        existing = (
+        # One active appointment per patient per day (any doctor/clinic).
+        same_day = (
             Appointment.objects.select_for_update()
             .filter(
                 patient=patient,
-                doctor=doctor,
                 token_date=token_date,
                 status=Appointment.Status.UPCOMING,
             )
+            .order_by("token_number", "id")
             .first()
         )
-        if existing:
-            raise ValueError(
-                f"You already have Token {existing.token_code} "
-                f"with Dr. {doctor.full_name} on {token_date.strftime('%d %b %Y')}."
-            )
+        if same_day is not None:
+            raise SameDayAppointmentExists(same_day)
 
         locked = (
             Appointment.objects.select_for_update()

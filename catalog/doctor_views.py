@@ -25,6 +25,7 @@ from appointments.voice_summary import generate_voice_summary
 from patients.models import PatientProfile
 from patients.serializers import normalize_phone
 
+from .availability_write import normalize_weekday_slot_payload
 from .models import DoctorAvailability, DoctorBankAccount, DoctorClinic, DoctorProfile
 from .serializers import (
     DoctorAvailabilitySerializer,
@@ -314,6 +315,7 @@ class DoctorClinicAvailabilityReplaceView(APIView):
 
         validated = []
         for item in slots:
+            item = normalize_weekday_slot_payload(item)
             payload = {**item, "clinic": link.clinic_id}
             payload.pop("specific_date", None)
             serializer = DoctorAvailabilitySerializer(data=payload)
@@ -625,13 +627,17 @@ class DoctorAppointmentDetailView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         appointment.refresh_from_db()
-        if (
-            appointment.status == Appointment.Status.COMPLETED
-            and appointment.visit_started_at
-            and not appointment.visit_ended_at
-        ):
-            appointment.visit_ended_at = timezone.now()
-            appointment.save(update_fields=["visit_ended_at", "updated_at"])
+        if appointment.status == Appointment.Status.COMPLETED:
+            completed_at = timezone.now()
+            timing_fields: list[str] = []
+            if not appointment.visit_started_at:
+                appointment.visit_started_at = completed_at
+                timing_fields.append("visit_started_at")
+            if not appointment.visit_ended_at:
+                appointment.visit_ended_at = completed_at
+                timing_fields.append("visit_ended_at")
+            if timing_fields:
+                appointment.save(update_fields=[*timing_fields, "updated_at"])
         if (
             appointment.status == Appointment.Status.COMPLETED
             and prev_status != Appointment.Status.COMPLETED

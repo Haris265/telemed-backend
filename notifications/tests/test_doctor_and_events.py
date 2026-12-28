@@ -270,6 +270,7 @@ class FollowUpNotificationTests(TestCase):
             pakistan_today(),
             slot_time=time(9, 0),
             clinic=self.clinic,
+            allow_past_slot=True,
         )
 
     def test_follow_up_command_notifies_patient_and_doctor(self):
@@ -323,6 +324,7 @@ class DoctorDailyNotificationsTests(TestCase):
             today,
             slot_time=time(19, 0),
             clinic=self.clinic,
+            allow_past_slot=True,
         )
         DoctorSubscription.objects.create(
             doctor=self.doctor,
