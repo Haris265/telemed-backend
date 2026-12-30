@@ -11,6 +11,8 @@ from .views import (
     PatientAppointmentsUnreadCountView,
     PatientClinicDetailView,
     PatientClinicListView,
+    PatientClinicSpecialitiesView,
+    PatientClinicSpecialityDoctorsView,
     PatientContactPhoneView,
     PatientDoctorAvailabilityView,
     PatientDoctorClinicsView,
@@ -106,6 +108,16 @@ urlpatterns = [
         "clinics/nearby/",
         NearbyClinicsView.as_view(),
         name="patient-clinics-nearby",
+    ),
+    path(
+        "clinics/<int:pk>/specialities/",
+        PatientClinicSpecialitiesView.as_view(),
+        name="patient-clinic-specialities",
+    ),
+    path(
+        "clinics/<int:pk>/specialities/<int:speciality_id>/doctors/",
+        PatientClinicSpecialityDoctorsView.as_view(),
+        name="patient-clinic-speciality-doctors",
     ),
     path(
         "clinics/<int:pk>/",

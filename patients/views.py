@@ -9,7 +9,7 @@ from django.core.cache import cache
 from django.db.models import Count, Max, Min, Q
 from django.utils import timezone
 from rest_framework import generics, status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -350,98 +350,176 @@ class PatientSpecialityListView(generics.ListAPIView):
         )
 
 
+def _filter_doctors_queryset(qs, params):
+    spec_ids = _parse_int_list(params, "speciality", "speciality_id")
+    if spec_ids:
+        qs = qs.filter(specialities__id__in=spec_ids)
+
+    clinic_ids = _parse_int_list(params, "clinic", "clinic_id")
+    if clinic_ids:
+        qs = qs.filter(
+            Q(doctor_clinics__clinic_id__in=clinic_ids)
+            | Q(clinic_id__in=clinic_ids)
+        )
+
+    q = (params.get("q") or params.get("search") or "").strip()
+    if q:
+        qs = qs.filter(_doctor_search_q(q))
+
+    doctor_param = (params.get("doctor") or "").strip()
+    if doctor_param:
+        try:
+            doc_uuid = uuid.UUID(doctor_param)
+        except ValueError as exc:
+            raise ValidationError({"detail": "Invalid doctor uuid."}) from exc
+        qs = qs.filter(uuid=doc_uuid)
+
+    city = (params.get("city") or "").strip()
+    if city:
+        qs = qs.filter(
+            Q(doctor_clinics__clinic__city__icontains=city)
+            | Q(clinic__city__icontains=city)
+        )
+    area = (params.get("area") or "").strip()
+    if area:
+        qs = qs.filter(
+            Q(doctor_clinics__clinic__area__icontains=area)
+            | Q(clinic__area__icontains=area)
+        )
+
+    raw_date = (params.get("date") or "").strip()
+    if raw_date:
+        try:
+            day = date.fromisoformat(raw_date[:10])
+        except ValueError as exc:
+            raise ValidationError(
+                {"detail": "Invalid date. Use YYYY-MM-DD."}
+            ) from exc
+        weekday = day.weekday()
+        avail_q = Q(
+            availabilities__is_active=True,
+            availabilities__specific_date=day,
+        ) | Q(
+            availabilities__is_active=True,
+            availabilities__specific_date__isnull=True,
+            availabilities__weekday=weekday,
+        )
+        if clinic_ids:
+            avail_q &= Q(availabilities__clinic_id__in=clinic_ids)
+        qs = qs.filter(avail_q).exclude(
+            availabilities__specific_date=day,
+            availabilities__is_active=False,
+        )
+
+    fee_min = _parse_decimal_param(params, "fee_min")
+    fee_max = _parse_decimal_param(params, "fee_max")
+    if fee_min is not None:
+        qs = qs.filter(consultation_fee__gte=fee_min)
+    if fee_max is not None:
+        qs = qs.filter(consultation_fee__lte=fee_max)
+
+    sort = (params.get("sort") or "name").strip().lower()
+    if sort == "fee_asc":
+        qs = qs.order_by("consultation_fee", "first_name", "last_name")
+    elif sort == "fee_desc":
+        qs = qs.order_by("-consultation_fee", "first_name", "last_name")
+    elif sort == "session_time":
+        qs = qs.order_by("session_time", "first_name", "last_name")
+    elif sort in ("name", ""):
+        qs = qs.order_by("first_name", "last_name")
+    else:
+        raise ValidationError({"detail": "Invalid sort value."})
+
+    return qs.distinct()
+
+
+def _clinic_active_doctors_qs(clinic):
+    return (
+        DoctorProfile.objects.filter(
+            is_active=True,
+            doctor_clinics__clinic=clinic,
+        )
+        .filter(not_on_vacation_q(prefix="doctor_clinics__"))
+        .select_related("clinic")
+        .prefetch_related("specialities", "doctor_clinics__clinic")
+        .distinct()
+    )
+
+
 class PatientDoctorListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated, IsPatient]
     serializer_class = PatientDoctorSerializer
 
     def get_queryset(self):
-        params = self.request.query_params
         qs = (
             DoctorProfile.objects.filter(is_active=True)
             .select_related("clinic")
             .prefetch_related("specialities", "doctor_clinics__clinic")
         )
+        return _filter_doctors_queryset(qs, self.request.query_params)
 
-        spec_ids = _parse_int_list(params, "speciality", "speciality_id")
-        if spec_ids:
-            qs = qs.filter(specialities__id__in=spec_ids)
 
-        clinic_ids = _parse_int_list(params, "clinic", "clinic_id")
-        if clinic_ids:
-            qs = qs.filter(
-                Q(doctor_clinics__clinic_id__in=clinic_ids)
-                | Q(clinic_id__in=clinic_ids)
+class PatientClinicSpecialitiesView(APIView):
+    permission_classes = [IsAuthenticated, IsPatient]
+
+    def get(self, request, pk):
+        clinic = Clinic.objects.filter(pk=pk, is_active=True).first()
+        if not clinic:
+            return Response(
+                {"detail": "Clinic not found."},
+                status=status.HTTP_404_NOT_FOUND,
             )
+        doctors = _clinic_active_doctors_qs(clinic).order_by(
+            "first_name", "last_name"
+        )
+        spec_counts: dict[int, int] = {}
+        spec_objs = {}
+        for doctor in doctors:
+            for spec in doctor.specialities.all():
+                if not spec.is_active:
+                    continue
+                spec_counts[spec.id] = spec_counts.get(spec.id, 0) + 1
+                spec_objs[spec.id] = spec
+        specialities = sorted(spec_objs.values(), key=lambda s: s.name.lower())
+        for spec in specialities:
+            spec.doctor_count = spec_counts[spec.id]
+        return Response(
+            {
+                "clinic": {
+                    "id": clinic.id,
+                    "name": clinic.name,
+                    "address": clinic.address,
+                    "city": clinic.city,
+                    "area": clinic.area,
+                    "phone": clinic.phone,
+                },
+                "count": len(specialities),
+                "specialities": PatientSpecialitySerializer(
+                    specialities, many=True
+                ).data,
+            }
+        )
 
-        q = (params.get("q") or params.get("search") or "").strip()
-        if q:
-            qs = qs.filter(_doctor_search_q(q))
 
-        doctor_param = (params.get("doctor") or "").strip()
-        if doctor_param:
-            try:
-                doc_uuid = uuid.UUID(doctor_param)
-            except ValueError as exc:
-                raise ValidationError({"detail": "Invalid doctor uuid."}) from exc
-            qs = qs.filter(uuid=doc_uuid)
+class PatientClinicSpecialityDoctorsView(generics.ListAPIView):
+    permission_classes = [IsAuthenticated, IsPatient]
+    serializer_class = PatientDoctorSerializer
 
-        city = (params.get("city") or "").strip()
-        if city:
-            qs = qs.filter(
-                Q(doctor_clinics__clinic__city__icontains=city)
-                | Q(clinic__city__icontains=city)
-            )
-        area = (params.get("area") or "").strip()
-        if area:
-            qs = qs.filter(
-                Q(doctor_clinics__clinic__area__icontains=area)
-                | Q(clinic__area__icontains=area)
-            )
-
-        raw_date = (params.get("date") or "").strip()
-        if raw_date:
-            try:
-                day = date.fromisoformat(raw_date[:10])
-            except ValueError as exc:
-                raise ValidationError(
-                    {"detail": "Invalid date. Use YYYY-MM-DD."}
-                ) from exc
-            weekday = day.weekday()
-            avail_q = Q(
-                availabilities__is_active=True,
-                availabilities__specific_date=day,
-            ) | Q(
-                availabilities__is_active=True,
-                availabilities__specific_date__isnull=True,
-                availabilities__weekday=weekday,
-            )
-            if clinic_ids:
-                avail_q &= Q(availabilities__clinic_id__in=clinic_ids)
-            qs = qs.filter(avail_q).exclude(
-                availabilities__specific_date=day,
-                availabilities__is_active=False,
-            )
-
-        fee_min = _parse_decimal_param(params, "fee_min")
-        fee_max = _parse_decimal_param(params, "fee_max")
-        if fee_min is not None:
-            qs = qs.filter(consultation_fee__gte=fee_min)
-        if fee_max is not None:
-            qs = qs.filter(consultation_fee__lte=fee_max)
-
-        sort = (params.get("sort") or "name").strip().lower()
-        if sort == "fee_asc":
-            qs = qs.order_by("consultation_fee", "first_name", "last_name")
-        elif sort == "fee_desc":
-            qs = qs.order_by("-consultation_fee", "first_name", "last_name")
-        elif sort == "session_time":
-            qs = qs.order_by("session_time", "first_name", "last_name")
-        elif sort in ("name", ""):
-            qs = qs.order_by("first_name", "last_name")
-        else:
-            raise ValidationError({"detail": "Invalid sort value."})
-
-        return qs.distinct()
+    def get_queryset(self):
+        clinic = Clinic.objects.filter(
+            pk=self.kwargs["pk"], is_active=True
+        ).first()
+        if not clinic:
+            raise NotFound("Clinic not found.")
+        speciality = Speciality.objects.filter(
+            pk=self.kwargs["speciality_id"], is_active=True
+        ).first()
+        if not speciality:
+            raise NotFound("Speciality not found.")
+        qs = _clinic_active_doctors_qs(clinic).filter(
+            specialities__id=speciality.id
+        )
+        return _filter_doctors_queryset(qs, self.request.query_params)
 
 
 class PatientDoctorFilterOptionsView(APIView):
@@ -1060,16 +1138,8 @@ class PatientClinicDetailView(APIView):
         if not clinic:
             return Response({"detail": "Clinic not found."}, status=404)
 
-        doctors = (
-            DoctorProfile.objects.filter(
-                is_active=True,
-                doctor_clinics__clinic=clinic,
-            )
-            .filter(not_on_vacation_q(prefix="doctor_clinics__"))
-            .select_related("clinic")
-            .prefetch_related("specialities", "doctor_clinics__clinic")
-            .distinct()
-            .order_by("first_name", "last_name")
+        doctors = _clinic_active_doctors_qs(clinic).order_by(
+            "first_name", "last_name"
         )
         spec_param = (request.query_params.get("speciality") or "").strip()
         if spec_param:
