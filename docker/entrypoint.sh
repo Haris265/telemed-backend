@@ -40,4 +40,10 @@ PY
     ;;
 esac
 
+# Apply pending migrations before starting the backend (set RUN_MIGRATIONS=0 to skip).
+if [ "${RUN_MIGRATIONS:-1}" != "0" ]; then
+  echo "Applying database migrations..."
+  python manage.py migrate --noinput
+fi
+
 exec "$@"

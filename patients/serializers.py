@@ -9,7 +9,7 @@ from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from appointments.serializers import AppointmentSerializer
-from catalog.models import DoctorProfile, Speciality
+from catalog.models import Clinic, DoctorProfile, Speciality
 from catalog.serializers import SpecialitySerializer
 
 from .models import PatientProfile, SymptomCheck
@@ -206,9 +206,23 @@ class VerifyOtpSerializer(serializers.Serializer):
         }
 
 
+class PatientSpecialitySerializer(SpecialitySerializer):
+    doctor_count = serializers.SerializerMethodField()
+
+    class Meta(SpecialitySerializer.Meta):
+        fields = (*SpecialitySerializer.Meta.fields, "doctor_count")
+
+    def get_doctor_count(self, obj):
+        value = getattr(obj, "doctor_count", None)
+        if value is not None:
+            return value
+        return obj.doctors.filter(is_active=True).count()
+
+
 class PatientDoctorSerializer(serializers.ModelSerializer):
     specialities = SpecialitySerializer(many=True, read_only=True)
     full_name = serializers.CharField(read_only=True)
+    clinics = serializers.SerializerMethodField()
 
     class Meta:
         model = DoctorProfile
@@ -220,8 +234,82 @@ class PatientDoctorSerializer(serializers.ModelSerializer):
             "full_name",
             "specialities",
             "session_time",
+            "consultation_fee",
+            "clinics",
             "is_active",
         )
+
+    def get_clinics(self, obj):
+        clinics: dict[int, dict] = {}
+        cache = getattr(obj, "_prefetched_objects_cache", {})
+        links = cache.get("doctor_clinics")
+        if links is None:
+            links = obj.doctor_clinics.select_related("clinic")
+        for link in links:
+            clinic = link.clinic
+            if clinic is not None and clinic.is_active:
+                clinics[clinic.id] = {
+                    "id": clinic.id,
+                    "name": clinic.name,
+                    "city": clinic.city,
+                    "area": clinic.area,
+                }
+        legacy = getattr(obj, "clinic", None)
+        if legacy is not None and legacy.is_active:
+            clinics.setdefault(
+                legacy.id,
+                {
+                    "id": legacy.id,
+                    "name": legacy.name,
+                    "city": legacy.city,
+                    "area": legacy.area,
+                },
+            )
+        return sorted(clinics.values(), key=lambda row: row["name"])
+
+
+class PatientClinicListSerializer(serializers.ModelSerializer):
+    doctor_count = serializers.SerializerMethodField()
+    specialities = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Clinic
+        fields = (
+            "id",
+            "name",
+            "address",
+            "city",
+            "area",
+            "phone",
+            "latitude",
+            "longitude",
+            "doctor_count",
+            "specialities",
+        )
+
+    def get_doctor_count(self, obj):
+        value = getattr(obj, "doctor_count", None)
+        if value is not None:
+            return value
+        return (
+            obj.doctor_clinics.filter(doctor__is_active=True)
+            .values("doctor_id")
+            .distinct()
+            .count()
+        )
+
+    def get_specialities(self, obj):
+        spec_map: dict[int, dict] = {}
+        links = (
+            obj.doctor_clinics.filter(doctor__is_active=True)
+            .select_related("doctor")
+            .prefetch_related("doctor__specialities")
+        )
+        for link in links:
+            for spec in link.doctor.specialities.all():
+                if spec.is_active:
+                    spec_map[spec.id] = {"id": spec.id, "name": spec.name}
+        return sorted(spec_map.values(), key=lambda row: row["name"])
 
 
 class PatientBookSerializer(serializers.Serializer):

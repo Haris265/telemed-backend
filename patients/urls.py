@@ -10,9 +10,11 @@ from .views import (
     PatientAppointmentsMarkSeenView,
     PatientAppointmentsUnreadCountView,
     PatientClinicDetailView,
+    PatientClinicListView,
     PatientContactPhoneView,
     PatientDoctorAvailabilityView,
     PatientDoctorClinicsView,
+    PatientDoctorFilterOptionsView,
     PatientDoctorListView,
     PatientHistoryView,
     PatientSpecialityListView,
@@ -35,6 +37,11 @@ urlpatterns = [
     path("me/", MeView.as_view(), name="patient-me"),
     path("specialities/", PatientSpecialityListView.as_view(), name="patient-specialities"),
     path("doctors/", PatientDoctorListView.as_view(), name="patient-doctors"),
+    path(
+        "doctors/filters/",
+        PatientDoctorFilterOptionsView.as_view(),
+        name="patient-doctor-filters",
+    ),
     path(
         "doctors/<uuid:uuid>/availability/",
         PatientDoctorAvailabilityView.as_view(),
@@ -89,6 +96,11 @@ urlpatterns = [
         "symptoms/ai-check/",
         SymptomCheckAiView.as_view(),
         name="patient-symptoms-ai-check",
+    ),
+    path(
+        "clinics/",
+        PatientClinicListView.as_view(),
+        name="patient-clinics",
     ),
     path(
         "clinics/nearby/",
